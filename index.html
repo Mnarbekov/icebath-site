@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Icebath - scroll slice</title>
+    <meta
+      name="description"
+      content="B-041 vertical slice: pinned-canvas scroll frame-swap proof."
+    />
+  </head>
+  <body>
+    <!-- Intro spacer: normal-flow content before the pin starts -->
+    <section class="spacer intro">
+      <div class="spacer-inner">
+        <h1>Icebath</h1>
+        <p class="hint">Scroll down to jump in</p>
+        <p class="sub">(vertical slice - scroll-driven frame sequence)</p>
+        <div class="scroll-cue" aria-hidden="true">&#8595;</div>
+      </div>
+    </section>
+
+    <!-- Pinned scene: tall section, sticky canvas inside. Scrolling through the
+         section height scrubs the frame sequence. -->
+    <section class="scene" id="scene">
+      <div class="sticky">
+        <canvas id="frame-canvas"></canvas>
+        <div class="loading" id="loading">
+          <span class="loading-text">Loading sequence...</span>
+        </div>
+        <div class="callout" id="callout" hidden>
+          <p id="callout-text"></p>
+        </div>
+        <div class="progress" id="progress">frame 0 / 16</div>
+      </div>
+    </section>
+
+    <!-- Outro spacer: normal-flow content after the pin ends -->
+    <section class="spacer outro">
+      <div class="spacer-inner">
+        <h2>End of slice</h2>
+        <p class="sub">Pin released. Swap in the full sequence to extend.</p>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

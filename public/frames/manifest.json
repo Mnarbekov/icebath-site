@@ -1,0 +1,15 @@
+{
+  "frameCount": 17,
+  "variants": ["placeholder"],
+  "path": "/frames/frame_%04d.png",
+  "fps": 30,
+  "note": "Vertical-slice placeholder sequence (feasibility-spike interpolated underwater frames, 1536x1024). Swap in the real WebP sequence + longer manifest for the full build; the frontend only needs frameCount + path to grow.",
+  "beats": [
+    {
+      "id": "underwater-sink",
+      "startFrame": 0,
+      "endFrame": 16,
+      "callout": { "text": "She sinks.", "triggerFrame": 8 }
+    }
+  ]
+}

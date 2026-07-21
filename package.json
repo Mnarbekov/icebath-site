@@ -1,0 +1,19 @@
+{
+  "name": "icebath-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "B-041 Interactive Icebath Showcase - vertical slice (pinned-canvas scroll frame-swap)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10"
+  },
+  "dependencies": {
+    "lenis": "^1.1.18"
+  }
+}
