@@ -67,6 +67,29 @@ float noise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+// Fractal noise; each octave is rotated so there are no axis-aligned artifacts.
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.6;
+  for (int i = 0; i < 2; i++) {
+    v += a * noise(p);
+    p = rot(0.5) * p * 2.03 + vec2(19.1, 7.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// A domain that evolves IN PLACE: slow rotation about the oval centre plus a
+// gentle breathing scale. No single-vector scroll, so nothing marches across
+// and no parallel wave fronts can form.
+vec2 evolveDomain(vec2 uv, float tt) {
+  vec2 p = uv - 0.5;
+  p = rot(tt * 0.10) * p;
+  p *= (1.0 + 0.05 * sin(tt * 0.09));
+  return p * 3.2 + 0.5;
+}
+
 void main() {
   vec2 uv = coverUv(vUv);
   vec2 cuv = clamp(uv, 0.0, 1.0);
@@ -81,15 +104,18 @@ void main() {
   float t = uTime * uAnim;
   float waterEff = water * freeAll;
 
-  // --- 1. Two-octave refraction ripple on the water -----------------------
-  // A large swell plus a finer chop, offset as a UV refraction. Clearly visible
-  // but still smooth/organic (calm, not choppy).
-  float sw = noise(uv * 5.0  + vec2(t * 0.11, -t * 0.08));
-  float swb= noise(uv * 5.0  + vec2(17.0, 9.0) + vec2(-t * 0.09, t * 0.10));
-  float ch = noise(uv * 13.0 + vec2(-t * 0.26, t * 0.21));
-  float chb= noise(uv * 13.0 + vec2(4.0, 21.0) + vec2(t * 0.23, t * 0.28));
-  vec2 rippleDisp = (vec2(sw, swb) - 0.5) * 0.011 + (vec2(ch, chb) - 0.5) * 0.005;
-  rippleDisp *= waterEff;
+  // --- Organic domain-warped water field (shared by warp + caustics) -------
+  // Two-level domain warp of an in-place-evolving domain = curling, cloud-like
+  // motion with NO linear fronts and no tiling bands (replaces the old
+  // directional refraction ripple Misha disliked).
+  vec2 dq = evolveDomain(uv, t);
+  vec2 wv = vec2(fbm(dq), fbm(dq + vec2(5.2, 1.3)));
+  vec2 warpUV = dq + 3.5 * wv;
+
+  // --- 1. Organic warp displacement (subtle liquid underlayer only) --------
+  // Reuse the swirling warp field (wv) as a divergence-free-looking vector so we
+  // add no extra noise cost. Tiny amplitude so it never bends ice or the rim.
+  vec2 warpDisp = (wv - 0.5) * 0.0075 * waterEff;
 
   // --- 2. Per-cube ice bob (rigid, phase-offset by the G grey value) -------
   // Offset the SAMPLED uv a few pixels so the baked cube visibly rises, settles
@@ -99,27 +125,26 @@ void main() {
   float sway = sin(t * 0.9 + phase * 1.3) * (2.0 / uImage.x);  // faint horizontal tilt
   vec2 iceDisp = vec2(sway, -bob) * step(0.02, ice);
 
-  vec2 sampleUv = clamp(cuv + rippleDisp + iceDisp, 0.0, 1.0);
+  vec2 sampleUv = clamp(cuv + warpDisp + iceDisp, 0.0, 1.0);
   vec3 col = texture2D(uTex, sampleUv).rgb;
   // Use the UNDISPLACED alpha so the oval rim stays perfectly crisp.
   float alpha = texture2D(uTex, cuv).a;
 
-  // --- 3. Animated caustics on the water ----------------------------------
-  // Wavering light bands - the strongest "this is water" cue. Higher contrast
-  // and speed so it clearly reads as moving light, still soft-edged.
-  float c1 = noise(uv * 7.0  + vec2(t * 0.19, t * 0.14));
-  float c2 = noise(uv * 11.0 - vec2(t * 0.16, t * 0.24));
-  float caustic = pow(clamp(c1 * c2 + 0.12, 0.0, 1.0), 2.2);
-  col += caustic * waterEff * 0.16 * vec3(0.72, 0.9, 1.0) * uAnim;
+  // --- 3. Animated caustics on the water (PRIMARY motion) -----------------
+  // The curling light Misha likes. Fed by the same swirling warp field so it
+  // reads as coherent moving light, not sparkle. Strengthened contrast/opacity.
+  float caustic = pow(clamp(fbm(warpUV) * 1.18 + 0.02, 0.0, 1.0), 2.0);
+  col += caustic * waterEff * 0.205 * vec3(0.72, 0.9, 1.0) * uAnim;
 
-  // --- 4. Travelling specular shine sweep ---------------------------------
-  // A broad soft highlight band drifting across the shine-allow area.
+  // --- 4. Travelling specular shine sweep (SECONDARY accent) --------------
+  // One broad, feathered highlight band drifting slowly across the shine-allow
+  // area (single sweep, ~11s). Slightly brighter and wider than before.
   float ang = t * 0.11;
   vec2 dir = vec2(cos(ang), sin(ang));
   float coord = dot(uv - 0.5, dir);
   float center = (fract(t * 0.085) - 0.5) * 1.2;   // travels across the surface
-  float band = smoothstep(0.26, 0.0, abs(coord - center));
-  col += band * shineOk * freeAll * 0.16 * vec3(0.85, 0.95, 1.0) * uAnim;
+  float band = smoothstep(0.32, 0.0, abs(coord - center));
+  col += band * shineOk * freeAll * 0.19 * vec3(0.85, 0.95, 1.0) * uAnim;
 
   gl_FragColor = vec4(col, alpha);
 }`;
