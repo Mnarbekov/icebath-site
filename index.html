@@ -12,35 +12,22 @@
     <meta property="og:description" content="A scroll-driven cinematic showcase." />
   </head>
   <body>
-    <!-- Intro spacer: normal-flow content before the pin starts -->
-    <section class="spacer intro">
-      <div class="spacer-inner">
-        <h1>Into the Ice</h1>
-        <p class="sub">the first sixty seconds - a scroll cinematic</p>
-        <div class="scroll-cue" aria-hidden="true">&#8595;</div>
-      </div>
-    </section>
-
-    <!-- Pinned scene: the whole cinematic scrubs while this tall section scrolls. -->
+    <!-- Pinned scene: the whole cinematic scrubs while this tall section scrolls.
+         It opens directly on the live ice bath (no title/opening text) and ends
+         on the live bath with the figure resting (no closing text). -->
     <section class="scene" id="scene">
-      <div class="sticky">
-        <!-- 2D frame sequence (bottom layer) -->
-        <canvas id="frame-canvas"></canvas>
-        <!-- Live WebGL water bookends (top layer, opacity-driven) -->
-        <canvas id="gl-canvas"></canvas>
+      <div class="sticky" id="sticky">
+        <!-- Centered ~70% panel; colored surround fills the margin. The frame
+             canvas and the WebGL canvas share this exact rect so crossfades
+             line up pixel-for-pixel. -->
+        <div class="panel" id="panel">
+          <canvas id="frame-canvas"></canvas>
+          <canvas id="gl-canvas"></canvas>
 
-        <!-- Opening call to action, over the live water -->
-        <div class="intro-overlay" id="intro-overlay">
-          <div class="jump-word">jump</div>
-          <p class="jump-hint">scroll to jump in</p>
-          <div class="arrows" aria-hidden="true">
-            <span>&#8595;</span><span>&#8595;</span><span>&#8595;</span>
+          <!-- Scroll-triggered data callouts (kept) -->
+          <div class="callout" id="callout" hidden>
+            <p id="callout-text"></p>
           </div>
-        </div>
-
-        <!-- Scroll-triggered data callouts -->
-        <div class="callout" id="callout" hidden>
-          <p id="callout-text"></p>
         </div>
 
         <!-- Loading state while frames preload (water runs immediately behind) -->
@@ -48,14 +35,6 @@
           <div class="loading-bar"><span id="loading-fill"></span></div>
           <span class="loading-text" id="loading-text">loading</span>
         </div>
-      </div>
-    </section>
-
-    <!-- Outro spacer -->
-    <section class="spacer outro">
-      <div class="spacer-inner">
-        <h2>Stillness.</h2>
-        <p class="sub">She rests. The bath is alive again, where we began.</p>
       </div>
     </section>
 

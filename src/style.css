@@ -1,8 +1,6 @@
 :root {
-  --bg-deep: #04101f;
-  --bg-blue: #0a2540;
+  --surround-open: #c9d8e2; /* opening/close pale icy tone */
   --ink: #eaf2ff;
-  --accent: #7fb4ff;
   --cyber: #29e6ff; /* cyberpunk accent, used from impact onward (callouts) */
   color-scheme: dark;
 }
@@ -20,66 +18,10 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--bg-deep);
+  /* Start on the opening/close pale icy surround to avoid any flash. */
+  background: var(--surround-open);
   color: var(--ink);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-
-/* Intro / outro spacers keep the pin start/end obvious. */
-.spacer {
-  min-height: 90vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-
-.spacer.intro {
-  background: radial-gradient(120% 80% at 50% 20%, #0a2540 0%, #061a30 60%, #04101f 100%);
-}
-
-.spacer.outro {
-  background: radial-gradient(120% 80% at 50% 80%, #0a2540 0%, #061a30 60%, #04101f 100%);
-}
-
-.spacer-inner h1 {
-  font-size: clamp(3rem, 10vw, 7rem);
-  margin: 0 0 0.25em;
-  letter-spacing: 0.04em;
-  font-weight: 300;
-}
-
-.spacer-inner h2 {
-  font-size: clamp(2rem, 6vw, 4rem);
-  margin: 0 0 0.25em;
-  font-weight: 300;
-  letter-spacing: 0.04em;
-}
-
-.sub {
-  color: #7f97b8;
-  font-size: clamp(0.85rem, 2vw, 1.05rem);
-  margin: 0.5em 0 0;
-  letter-spacing: 0.02em;
-}
-
-.scroll-cue {
-  margin-top: 2rem;
-  font-size: 2rem;
-  color: var(--accent);
-  animation: bob 1.8s ease-in-out infinite;
-}
-
-@keyframes bob {
-  0%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.6;
-  }
-  50% {
-    transform: translateY(10px);
-    opacity: 1;
-  }
 }
 
 /* The tall scene owns the scroll distance mapped to the whole cinematic. */
@@ -94,7 +36,28 @@ body {
   height: 100vh;
   width: 100%;
   overflow: hidden;
-  background: #04101f;
+  /* Surround color; set per-frame from the timeline (JS). */
+  background: var(--surround-open);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Centered 70% panel (arch doc section 9.1). Keeps the locked 3:2 aspect and
+   is sized to fit inside a 70%-of-viewport box on both axes, so colored
+   surround shows on all four sides at any ratio. */
+.panel {
+  position: relative;
+  width: min(70vw, 105vh); /* 105vh = 0.70 * 100vh * 1.5 */
+  aspect-ratio: 3 / 2;
+  border-radius: 12px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.28);
+}
+
+@media (max-width: 768px) {
+  .panel {
+    width: min(92vw, 105vh);
+  }
 }
 
 #frame-canvas,
@@ -104,6 +67,7 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: 12px;
 }
 
 /* gl layer sits above the frames; its opacity is driven by the timeline. */
@@ -111,62 +75,15 @@ body {
   z-index: 2;
 }
 
-.intro-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  pointer-events: none;
-  text-shadow: 0 2px 24px rgba(4, 16, 31, 0.6);
-}
-
-.jump-word {
-  font-size: clamp(3rem, 12vw, 8rem);
-  font-weight: 300;
-  letter-spacing: 0.35em;
-  text-indent: 0.35em; /* balance the tracking */
-  color: rgba(234, 242, 255, 0.92);
-}
-
-.jump-hint {
-  margin: 0.4em 0 0;
-  font-size: clamp(0.9rem, 2.2vw, 1.15rem);
-  letter-spacing: 0.18em;
-  color: rgba(127, 180, 255, 0.85);
-  text-transform: uppercase;
-}
-
-.arrows {
-  margin-top: 1.4rem;
-  display: flex;
-  gap: 0.5rem;
-  color: rgba(127, 180, 255, 0.7);
-  font-size: 1.3rem;
-}
-
-.arrows span {
-  animation: bob 1.8s ease-in-out infinite;
-}
-.arrows span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.arrows span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-/* Cyberpunk-accent data callout (impact onward). */
+/* Cyberpunk-accent data callout (impact onward), anchored to the panel. */
 .callout {
   position: absolute;
   left: 50%;
-  bottom: 12%;
+  bottom: 6%;
   z-index: 4;
   transform: translateX(-50%);
-  max-width: min(86vw, 640px);
-  padding: 0.75em 1.4em;
+  max-width: 86%;
+  padding: 0.7em 1.3em;
   text-align: center;
   background: rgba(4, 16, 31, 0.55);
   border: 1px solid rgba(41, 230, 255, 0.5);
@@ -180,7 +97,7 @@ body {
 
 .callout p {
   margin: 0;
-  font-size: clamp(1rem, 2.8vw, 1.5rem);
+  font-size: clamp(0.95rem, 2.4vw, 1.4rem);
   font-weight: 400;
   letter-spacing: 0.02em;
   color: var(--ink);
@@ -208,22 +125,21 @@ body {
 .loading-bar {
   width: 140px;
   height: 2px;
-  background: rgba(127, 180, 255, 0.2);
+  background: rgba(11, 46, 89, 0.25);
   border-radius: 2px;
   overflow: hidden;
 }
 
-.loading-fill,
 #loading-fill {
   display: block;
   height: 100%;
   width: 0%;
-  background: var(--accent);
+  background: #0b2e59;
   transition: width 0.2s linear;
 }
 
 .loading-text {
-  color: rgba(127, 180, 255, 0.75);
+  color: rgba(11, 46, 89, 0.7);
   font-size: 0.72rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;

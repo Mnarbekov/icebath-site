@@ -7,10 +7,11 @@ import { WaterLayer } from './water';
  * Into the Ice - full scroll cinematic orchestrator.
  *
  * Layers (bottom -> top): a 2D <canvas> frame sequence + a WebGL water layer used
- * for the two live bookends (opening empty bath, closing girl-in-bath). A single
- * global scroll progress g in [0,1] across the pinned .scene is handed to the
- * Timeline, which returns exactly what to draw each frame. We draw on rAF reading
- * the latest Lenis progress - never inside the scroll handler.
+ * for the two live bookends (opening empty bath, closing girl-in-bath). Both live
+ * inside a centered ~70% panel; the surrounding margin is a solid color that
+ * shifts with scroll (Timeline.surroundColor, OKLab). One global scroll progress
+ * g in [0,1] across the pinned .scene drives everything, read on rAF - never in
+ * the scroll handler.
  */
 
 const isMobile = window.matchMedia('(max-width: 768px)').matches;
@@ -22,11 +23,12 @@ const REDUCED_FRAME_STEP = 4; // reduced-motion: snap to every Nth key pose
 const frameCanvas = document.getElementById('frame-canvas') as HTMLCanvasElement;
 const ctx = frameCanvas.getContext('2d', { alpha: false })!;
 const glCanvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
+const panelEl = document.getElementById('panel')!;
+const stickyEl = document.getElementById('sticky')!;
 const sceneEl = document.getElementById('scene')!;
 const loadingEl = document.getElementById('loading')!;
 const loadingFill = document.getElementById('loading-fill')!;
 const loadingText = document.getElementById('loading-text')!;
-const introOverlay = document.getElementById('intro-overlay')!;
 const calloutEl = document.getElementById('callout')!;
 const calloutTextEl = document.getElementById('callout-text')!;
 
@@ -37,13 +39,12 @@ let timeline: Timeline;
 let water: WaterLayer | null = null;
 let framesReady = false;
 let scrollProgress = 0;
-let startTime = performance.now();
+const startTime = performance.now();
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-/** Build a frame URL from the manifest path template. */
 function framePath(index: number): string {
   return (
     '/' +
@@ -59,7 +60,6 @@ async function fetchBitmap(url: string): Promise<ImageBitmap> {
   return createImageBitmap(await r.blob());
 }
 
-/** Preload + decode every frame; report progress; the water layer runs already. */
 async function preloadFrames(): Promise<void> {
   let done = 0;
   const total = manifest.frameCount;
@@ -83,11 +83,13 @@ async function preloadFrames(): Promise<void> {
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 }
 
-/** DPR-capped resize for both canvases (draw at CSS px * capped DPR). */
+/** DPR-capped resize; canvases are sized to the PANEL rect (not the viewport)
+ *  so both the frame canvas and the WebGL canvas share one rect. */
 function resize(): void {
   const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
-  const w = Math.round(window.innerWidth * dpr);
-  const h = Math.round(window.innerHeight * dpr);
+  const rect = panelEl.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width * dpr));
+  const h = Math.max(1, Math.round(rect.height * dpr));
   frameCanvas.width = w;
   frameCanvas.height = h;
   if (water) water.resize(w, h);
@@ -116,7 +118,7 @@ function updateScrollProgress(): void {
   scrollProgress = scrollable > 0 ? clamp(scrolled / scrollable, 0, 1) : 0;
 }
 
-/** rAF: read latest progress -> timeline instruction -> compose the two layers. */
+/** rAF: read latest progress -> timeline -> compose layers + surround color. */
 function tick(): void {
   requestAnimationFrame(tick);
   if (!timeline) return;
@@ -126,6 +128,9 @@ function tick(): void {
   if (!framesReady) g = Math.min(g, timeline.openingEnd);
 
   const ins = timeline.at(g);
+
+  // ---- Surround color (arch doc section 9) ----
+  stickyEl.style.backgroundColor = timeline.surroundColor(g);
 
   // ---- 2D frame layer ----
   ctx.clearRect(0, 0, frameCanvas.width, frameCanvas.height);
@@ -145,7 +150,6 @@ function tick(): void {
       water.render(performance.now() - startTime, reduceMotion ? 0 : 1);
       glCanvas.style.opacity = String(ins.webglOpacity);
     } else {
-      // No-WebGL fallback: draw the still bath onto the 2D canvas.
       const bath = baths[ins.webgl];
       if (bath) drawCover(bath, ins.webglOpacity);
       glCanvas.style.opacity = '0';
@@ -154,8 +158,7 @@ function tick(): void {
     glCanvas.style.opacity = '0';
   }
 
-  // ---- Overlays ----
-  introOverlay.style.opacity = String(ins.introTextOpacity);
+  // ---- Callouts (mid-story, kept) ----
   if (ins.callout && ins.calloutOpacity > 0.01) {
     calloutTextEl.textContent = ins.callout;
     calloutEl.style.opacity = String(ins.calloutOpacity);
@@ -169,7 +172,6 @@ async function init(): Promise<void> {
   manifest = (await fetch('/frames/manifest.json').then((r) => r.json())) as Manifest;
   timeline = new Timeline(manifest);
 
-  // WebGL water layer (opening + close). Fall back gracefully if unavailable.
   try {
     water = new WaterLayer(glCanvas);
   } catch (e) {
@@ -180,7 +182,6 @@ async function init(): Promise<void> {
   resize();
   window.addEventListener('resize', resize);
 
-  // Load the two bath textures first so the live opening shows immediately.
   const [openBath, closeBath] = await Promise.all([
     fetchBitmap('/webgl/bath-open.jpg'),
     fetchBitmap('/webgl/bath-close.jpg'),
@@ -192,7 +193,6 @@ async function init(): Promise<void> {
     water.loadTexture('close', closeBath);
   }
 
-  // Smooth scroll (skipped for reduced motion so native scroll is respected).
   if (!reduceMotion) {
     const lenis = new Lenis({ lerp: 0.08 });
     lenis.on('scroll', updateScrollProgress);

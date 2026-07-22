@@ -2,9 +2,15 @@
  * Timeline - turns the manifest beats into an ordered list of scroll phases and,
  * for any global scroll progress g in [0,1], returns exactly what to render.
  *
- * Transition types come straight from the manifest / architecture doc section 8.2:
- *  - "morph" beats (the plunge frames 1..105 and the eyes-open frames 106..122)
- *    are baked RIFE runs, so we just PLAY through them frame by frame.
+ * Also owns the scroll-driven SURROUND COLOR (Iris arch doc section 9): nine
+ * curated per-beat hex stops, anchored to the same beat scroll ranges as the
+ * canvas, continuously interpolated in OKLab so the margin around the 70% panel
+ * shifts in lockstep with the cinematic (including across the WebGL handoffs, so
+ * circulation -> close lerps violet -> icy while the canvas crossfades home).
+ *
+ * Transition types come from the manifest / architecture doc section 8.2:
+ *  - "morph" beats (plunge frames 1..105, eyes-open frames 106..122) are baked
+ *    RIFE runs, so we PLAY through them frame by frame.
  *  - "crossfade" transitions are NOT baked - we alpha-blend the two held anchors
  *    (frame<->frame, or webgl<->frame) across the transition's scroll range.
  */
@@ -30,7 +36,7 @@ export interface Beat {
 type State = { frame: number } | { webgl: 'open' | 'close' };
 
 type Phase =
-  | { kind: 'webgl'; tex: 'open' | 'close'; text?: boolean; weight: number }
+  | { kind: 'webgl'; tex: 'open' | 'close'; weight: number }
   | { kind: 'play'; from: number; to: number; weight: number }
   | { kind: 'frame'; frame: number; callout?: string; weight: number }
   | { kind: 'xfade'; from: State; to: State; weight: number };
@@ -44,8 +50,6 @@ export interface RenderInstruction {
   /** which webgl texture to show, or null to hide the gl layer. */
   webgl: 'open' | 'close' | null;
   webglOpacity: number;
-  /** opening "JUMP / scroll to jump in" overlay opacity. */
-  introTextOpacity: number;
   /** active callout text + opacity. */
   callout: string | null;
   calloutOpacity: number;
@@ -62,10 +66,61 @@ function smoothstep(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+// ---- OKLab color interpolation (arch doc section 9.3) ----
+
+type Lab = [number, number, number];
+
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  return [
+    parseInt(h.slice(0, 2), 16),
+    parseInt(h.slice(2, 4), 16),
+    parseInt(h.slice(4, 6), 16),
+  ];
+}
+
+function srgbToLinear(c: number): number {
+  c /= 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+function linearToSrgb(c: number): number {
+  const v = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  return Math.round(Math.max(0, Math.min(1, v)) * 255);
+}
+function rgbToOklab([r, g, b]: [number, number, number]): Lab {
+  const lr = srgbToLinear(r);
+  const lg = srgbToLinear(g);
+  const lb = srgbToLinear(b);
+  const l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
+  const m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
+  const s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
+  const l_ = Math.cbrt(l);
+  const m_ = Math.cbrt(m);
+  const s_ = Math.cbrt(s);
+  return [
+    0.2104542553 * l_ + 0.793617785 * m_ - 0.0040720468 * s_,
+    1.9779984951 * l_ - 2.428592205 * m_ + 0.4505937099 * s_,
+    0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_,
+  ];
+}
+function oklabToRgbStr([L, a, b]: Lab): string {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ ** 3;
+  const m = m_ ** 3;
+  const s = s_ ** 3;
+  const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const lb = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+  return `rgb(${linearToSrgb(lr)}, ${linearToSrgb(lg)}, ${linearToSrgb(lb)})`;
+}
+
 export class Timeline {
   private phases: Phase[];
   private bounds: { start: number; end: number }[] = [];
   private calloutText: Record<string, string> = {};
+  private colorStops: { g: number; lab: Lab }[] = [];
 
   constructor(m: Manifest) {
     const p1b = beat(m, 'p1b_side').startFrame ?? 0;
@@ -81,18 +136,18 @@ export class Timeline {
 
     // Scroll weights: the plunge is the hero motion so it owns the most scroll.
     this.phases = [
-      { kind: 'webgl', tex: 'open', text: true, weight: 8 },
-      { kind: 'xfade', from: { webgl: 'open' }, to: { frame: p1b }, weight: 4 },
-      { kind: 'xfade', from: { frame: p1b }, to: { frame: fallStart }, weight: 3 },
-      { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 },
-      { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 },
-      { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 },
-      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 },
-      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 },
-      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 },
-      { kind: 'frame', frame: circF, callout: 'circ', weight: 9 },
-      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 },
-      { kind: 'webgl', tex: 'close', weight: 10 },
+      { kind: 'webgl', tex: 'open', weight: 8 }, // 0
+      { kind: 'xfade', from: { webgl: 'open' }, to: { frame: p1b }, weight: 4 }, // 1
+      { kind: 'xfade', from: { frame: p1b }, to: { frame: fallStart }, weight: 3 }, // 2
+      { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 3 (fall/impact/underwater)
+      { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 4
+      { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 5 (face/eyes-open)
+      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 6
+      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 7
+      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 8
+      { kind: 'frame', frame: circF, callout: 'circ', weight: 9 }, // 9
+      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 10
+      { kind: 'webgl', tex: 'close', weight: 10 }, // 11
     ];
 
     const total = this.phases.reduce((s, p) => s + p.weight, 0);
@@ -102,6 +157,52 @@ export class Timeline {
       acc += p.weight;
       this.bounds.push({ start, end: acc / total });
     }
+
+    this.buildColorStops();
+  }
+
+  /** g within a phase at a given fraction (0..1). */
+  private gAt(phaseIdx: number, frac: number): number {
+    const b = this.bounds[phaseIdx];
+    return b.start + frac * (b.end - b.start);
+  }
+
+  /** Curated per-beat surround stops (arch doc section 9.2), anchored to the
+   *  matching scroll positions inside the beat scroll ranges. */
+  private buildColorStops(): void {
+    const stops: { g: number; hex: string }[] = [
+      { g: 0.0, hex: '#C9D8E2' }, // Opening (identical to close)
+      { g: this.gAt(3, 0.154), hex: '#9CC0DD' }, // Fall (sky/air)
+      { g: this.gAt(3, 0.5), hex: '#49A6C6' }, // Impact (whitewater cyan)
+      { g: this.gAt(3, 0.904), hex: '#123A5A' }, // Underwater (deep ocean)
+      { g: this.gAt(5, 0.1), hex: '#0E2C46' }, // Face relaxed (calm navy)
+      { g: this.gAt(5, 0.9), hex: '#15436A' }, // Eyes open (steel-blue jolt)
+      { g: this.gAt(7, 0.5), hex: '#1E2A57' }, // Brain (cyber indigo)
+      { g: this.gAt(9, 0.5), hex: '#331C55' }, // Circulation (violet-magenta)
+      { g: 1.0, hex: '#C9D8E2' }, // Close (identical to opening)
+    ];
+    this.colorStops = stops.map((s) => ({ g: s.g, lab: rgbToOklab(hexToRgb(s.hex)) }));
+  }
+
+  /** Continuous OKLab-interpolated surround color for a given g. */
+  surroundColor(g: number): string {
+    const s = this.colorStops;
+    if (g <= s[0].g) return oklabToRgbStr(s[0].lab);
+    if (g >= s[s.length - 1].g) return oklabToRgbStr(s[s.length - 1].lab);
+    for (let i = 0; i < s.length - 1; i++) {
+      if (g <= s[i + 1].g) {
+        const span = s[i + 1].g - s[i].g;
+        const t = span > 0 ? (g - s[i].g) / span : 0;
+        const a = s[i].lab;
+        const b = s[i + 1].lab;
+        return oklabToRgbStr([
+          a[0] + (b[0] - a[0]) * t,
+          a[1] + (b[1] - a[1]) * t,
+          a[2] + (b[2] - a[2]) * t,
+        ]);
+      }
+    }
+    return oklabToRgbStr(s[s.length - 1].lab);
   }
 
   /** Normalized g at which the opening WebGL hold ends (used for load gating). */
@@ -115,7 +216,6 @@ export class Timeline {
       frameIndex: null,
       webgl: null,
       webglOpacity: 0,
-      introTextOpacity: 0,
       callout: null,
       calloutOpacity: 0,
     };
@@ -134,7 +234,6 @@ export class Timeline {
       case 'webgl':
         out.webgl = phase.tex;
         out.webglOpacity = 1;
-        if (phase.text) out.introTextOpacity = 1;
         break;
       case 'play': {
         const n = Math.round(phase.from + (phase.to - phase.from) * t);
@@ -145,7 +244,6 @@ export class Timeline {
         out.frameIndex = phase.frame;
         if (phase.callout) {
           out.callout = this.calloutText[phase.callout];
-          // fade in over first 25%, hold, fade out over last 25%
           out.calloutOpacity = Math.min(smoothstep(0, 0.25, t), smoothstep(1, 0.75, t));
         }
         break;
@@ -154,17 +252,14 @@ export class Timeline {
         const from = phase.from;
         const to = phase.to;
         if ('webgl' in from) {
-          // webgl -> frame: fade gl out, frame shown underneath
           out.webgl = from.webgl;
           out.webglOpacity = 1 - t;
           out.frameIndex = (to as { frame: number }).frame;
         } else if ('webgl' in to) {
-          // frame -> webgl: fade gl in over the held frame
           out.webgl = to.webgl;
           out.webglOpacity = t;
           out.frameIndex = (from as { frame: number }).frame;
         } else {
-          // frame -> frame: 2D alpha blend
           out.frameIndex = (from as { frame: number }).frame;
           out.frameB = (to as { frame: number }).frame;
           out.frameBAlpha = t;
