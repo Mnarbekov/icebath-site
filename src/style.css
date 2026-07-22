@@ -202,10 +202,11 @@ body {
   transform: translate(-50%, 0);
   pointer-events: none;
   color: rgba(11, 46, 89, 0.66);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: clamp(3.3rem, 9vw, 5.7rem);
-  font-weight: 150;
+  font-weight: 200; /* genuine thin: Inter ships 100-300, unlike Segoe UI */
   line-height: 1;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.26em;
   text-transform: uppercase;
   white-space: nowrap;
   will-change: transform, opacity;

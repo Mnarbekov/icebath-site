@@ -203,11 +203,17 @@ function reScrollToTop(): void {
   }
 }
 
-/** Place "Jump In" just above the (pinned, centered) panel. */
+/** Place "Jump In" just above the bath OVAL (not the panel), close to the rim.
+ * The bath still is cover-fit into the 3:2 panel with no crop, and the oval rim
+ * begins ~13.3% down from the panel top (measured from bath-open.png alpha), so
+ * we anchor to that instead of the panel edge - otherwise the big hero word sits
+ * far above the water. */
+const OVAL_TOP_FRAC = 0.133;
 function positionJumpin(): void {
   const r = panelEl.getBoundingClientRect();
-  const gap = Math.round(window.innerHeight * 0.012);
-  jumpinEl.style.top = `${Math.max(8, r.top - jumpinEl.offsetHeight - gap)}px`;
+  const ovalTop = r.top + r.height * OVAL_TOP_FRAC;
+  const gap = 12; // ~12px visible gap above the rim
+  jumpinEl.style.top = `${Math.max(4, ovalTop - jumpinEl.offsetHeight - gap)}px`;
 }
 
 /** Per-frame overlay update from the latest scroll progress. */
@@ -364,6 +370,9 @@ async function init(): Promise<void> {
   updateScrollProgress();
 
   positionJumpin();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(positionJumpin); // reflow once the thin webfont swaps in
+  }
   wireAffordances();
 
   requestAnimationFrame(tick); // start rendering (opening water is live now)
