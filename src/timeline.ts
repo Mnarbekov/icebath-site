@@ -52,9 +52,15 @@ type Phase =
   | { kind: 'f2f3'; fall: number; weight: number };
 
 /** Parked resting level for the side bath (F2), as a fraction of canvas height
- *  it is translated DOWN from centre. ~0.34 leaves only the rim + water surface
- *  visible near the panel bottom (matching the reference composition). */
-export const F2_PARK_OFFSET = 0.34;
+ *  it is translated DOWN from centre. Chosen so the side bath's WATER SURFACE
+ *  lines up with the water surface of the fall frame behind it, so the girl
+ *  falls toward one continuous waterline and the handoff into the plunge is
+ *  seamless. Derivation (both layers cover-fit the same 3:2 panel, so image
+ *  height fractions map straight to panel fractions):
+ *    fall-frame waterline  = 0.899 of panel height
+ *    side-bath water centre = 0.539 of its image height
+ *    offset = 0.899 - 0.539 = 0.360 */
+export const F2_PARK_OFFSET = 0.36;
 
 export interface RenderInstruction {
   /** frame index to draw on the 2D canvas, or null. */
