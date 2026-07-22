@@ -204,7 +204,7 @@ body {
   color: rgba(11, 46, 89, 0.66);
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: clamp(3.3rem, 9vw, 5.7rem);
-  font-weight: 200; /* genuine thin: Inter ships 100-300, unlike Segoe UI */
+  font-weight: 100; /* genuine hairline: Inter ships 100-300, unlike Segoe UI */
   line-height: 1;
   letter-spacing: 0.26em;
   text-transform: uppercase;
