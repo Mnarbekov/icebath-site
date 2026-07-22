@@ -66,28 +66,28 @@ export const OPENING_PARAMS: EffectParams = {
 };
 
 /**
- * Close bath (girl resting) - current baked pass-2 look (stronger). Defined
+ * Close bath (girl resting) - Misha-approved playground tune (2026-07-22),
+ * driving the live close bookend with the corrected waterline mask. Defined
  * explicitly (not spread from OPENING) so tuning the opening never disturbs it.
- * Misha will tune the close separately once Iris fixes the close mask.
  */
 export const CLOSE_PARAMS: EffectParams = {
-  warpOn: true,
+  warpOn: false,
   causticOn: true,
   shineOn: true,
-  iceOn: true,
+  iceOn: false,
 
   warpAmp: 0.024,
   warpSpeed: 1.3,
   warpScale: 3.2,
 
-  causticOpacity: 0.513,
+  causticOpacity: 0.34,
   causticContrast: 2.0,
-  causticSpeed: 0.0,
+  causticSpeed: 0.3,
   causticScale: 1.0,
 
-  shineBrightness: 0.323,
-  shineWidth: 0.384,
-  shineSpeed: 1.0,
+  shineBrightness: 0.11,
+  shineWidth: 0.25,
+  shineSpeed: 0.5,
 
   iceAmp: 1.0,
   iceSpeed: 1.0,
