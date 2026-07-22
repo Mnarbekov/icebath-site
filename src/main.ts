@@ -1,170 +1,218 @@
 import './style.css';
 import Lenis from 'lenis';
+import { Timeline, type Manifest } from './timeline';
+import { WaterLayer } from './water';
 
 /**
- * B-041 vertical slice - pinned-canvas scroll frame-swap.
+ * Into the Ice - full scroll cinematic orchestrator.
  *
- * The signature "Apple product page" interaction: a full-screen <canvas> is
- * pinned (via a sticky child inside a tall section) while the user scrolls; the
- * scroll progress across that section maps linearly to a frame index, and we
- * drawImage the matching pre-decoded frame. Scroll down advances frames, scroll
- * up reverses.
- *
- * To grow this into the full site: point the manifest at a longer WebP sequence.
- * Nothing else in the draw loop changes - more frames = a longer array.
+ * Layers (bottom -> top): a 2D <canvas> frame sequence + a WebGL water layer used
+ * for the two live bookends (opening empty bath, closing girl-in-bath). A single
+ * global scroll progress g in [0,1] across the pinned .scene is handed to the
+ * Timeline, which returns exactly what to draw each frame. We draw on rAF reading
+ * the latest Lenis progress - never inside the scroll handler.
  */
 
-interface Manifest {
-  frameCount: number;
-  path: string; // e.g. "/frames/frame_%04d.png"
-  beats?: Array<{
-    id: string;
-    startFrame: number;
-    endFrame: number;
-    callout?: { text: string; triggerFrame: number };
-  }>;
-}
+const isMobile = window.matchMedia('(max-width: 768px)').matches;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const variant = isMobile ? 'mobile' : 'desktop';
+const dprCap = isMobile ? 1.5 : 2;
+const REDUCED_FRAME_STEP = 4; // reduced-motion: snap to every Nth key pose
 
-const canvas = document.getElementById('frame-canvas') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d', { alpha: false })!;
+const frameCanvas = document.getElementById('frame-canvas') as HTMLCanvasElement;
+const ctx = frameCanvas.getContext('2d', { alpha: false })!;
+const glCanvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
+const sceneEl = document.getElementById('scene')!;
 const loadingEl = document.getElementById('loading')!;
-const progressEl = document.getElementById('progress')!;
+const loadingFill = document.getElementById('loading-fill')!;
+const loadingText = document.getElementById('loading-text')!;
+const introOverlay = document.getElementById('intro-overlay')!;
 const calloutEl = document.getElementById('callout')!;
 const calloutTextEl = document.getElementById('callout-text')!;
-const sceneEl = document.getElementById('scene')!;
 
-const frames: ImageBitmap[] = [];
+const frames: (ImageBitmap | undefined)[] = [];
+const baths: Record<string, ImageBitmap> = {};
 let manifest: Manifest;
-let ready = false;
-let currentFrame = -1;
-let scrollProgress = 0; // 0..1 across the scene section
+let timeline: Timeline;
+let water: WaterLayer | null = null;
+let framesReady = false;
+let scrollProgress = 0;
+let startTime = performance.now();
 
-/** Zero-pad and substitute %04d in the manifest path template. */
-function framePath(template: string, index: number): string {
-  return template.replace(/%0(\d+)d/, (_m, width: string) =>
-    String(index).padStart(Number(width), '0'),
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+/** Build a frame URL from the manifest path template. */
+function framePath(index: number): string {
+  return (
+    '/' +
+    manifest.framePath
+      .replace('{variant}', variant)
+      .replace(/\{index:0(\d+)d\}/, (_m, w: string) => String(index).padStart(Number(w), '0'))
   );
 }
 
-/** Fetch + decode every frame to an ImageBitmap (off-main-thread decode). */
+async function fetchBitmap(url: string): Promise<ImageBitmap> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} -> ${r.status}`);
+  return createImageBitmap(await r.blob());
+}
+
+/** Preload + decode every frame; report progress; the water layer runs already. */
 async function preloadFrames(): Promise<void> {
-  const tasks: Promise<void>[] = [];
-  for (let i = 0; i < manifest.frameCount; i++) {
-    const url = framePath(manifest.path, i);
-    tasks.push(
-      fetch(url)
-        .then((r) => {
-          if (!r.ok) throw new Error(`${url} -> ${r.status}`);
-          return r.blob();
-        })
-        .then((blob) => createImageBitmap(blob))
-        .then((bmp) => {
-          frames[i] = bmp;
-        }),
-    );
+  let done = 0;
+  const total = manifest.frameCount;
+  const CONCURRENCY = 8;
+  let next = 0;
+
+  async function worker(): Promise<void> {
+    while (next < total) {
+      const i = next++;
+      try {
+        frames[i] = await fetchBitmap(framePath(i));
+      } catch (e) {
+        console.warn('[icebath] frame load failed', i, e);
+      }
+      done++;
+      const pct = Math.round((done / total) * 100);
+      (loadingFill as HTMLElement).style.width = pct + '%';
+      loadingText.textContent = 'loading ' + pct + '%';
+    }
   }
-  await Promise.all(tasks);
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 }
 
-/** Size the canvas backing store to the viewport * devicePixelRatio. */
-function resizeCanvas(): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2); // cap DPR to limit overdraw
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  canvas.style.width = w + 'px';
-  canvas.style.height = h + 'px';
-  if (currentFrame >= 0) drawFrame(currentFrame, true);
+/** DPR-capped resize for both canvases (draw at CSS px * capped DPR). */
+function resize(): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+  const w = Math.round(window.innerWidth * dpr);
+  const h = Math.round(window.innerHeight * dpr);
+  frameCanvas.width = w;
+  frameCanvas.height = h;
+  if (water) water.resize(w, h);
 }
 
-/** object-fit: cover math - scale the frame to fill the canvas, center-crop. */
-function drawFrame(index: number, force = false): void {
-  if (!force && index === currentFrame) return;
-  const bmp = frames[index];
-  if (!bmp) return;
-  currentFrame = index;
-
-  const cw = canvas.width;
-  const ch = canvas.height;
+/** object-fit: cover math for a bitmap onto the 2D canvas. */
+function drawCover(bmp: ImageBitmap, alpha = 1): void {
+  const cw = frameCanvas.width;
+  const ch = frameCanvas.height;
   const scale = Math.max(cw / bmp.width, ch / bmp.height);
   const dw = bmp.width * scale;
   const dh = bmp.height * scale;
-  const dx = (cw - dw) / 2;
-  const dy = (ch - dh) / 2;
-
-  ctx.clearRect(0, 0, cw, ch);
-  ctx.drawImage(bmp, dx, dy, dw, dh);
-
-  progressEl.textContent = `frame ${index} / ${manifest.frameCount - 1}`;
-  updateCallout(index);
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(bmp, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  ctx.globalAlpha = 1;
 }
 
-/** Show/hide the beat callout when we cross its trigger frame. */
-function updateCallout(index: number): void {
-  const beat = manifest.beats?.find(
-    (b) => index >= b.startFrame && index <= b.endFrame && b.callout,
-  );
-  if (beat?.callout && Math.abs(index - beat.callout.triggerFrame) <= 1) {
-    calloutTextEl.textContent = beat.callout.text;
+function reduceIndex(n: number): number {
+  if (!reduceMotion) return n;
+  return Math.round(n / REDUCED_FRAME_STEP) * REDUCED_FRAME_STEP;
+}
+
+function updateScrollProgress(): void {
+  const scrollable = sceneEl.offsetHeight - window.innerHeight;
+  const scrolled = -sceneEl.getBoundingClientRect().top;
+  scrollProgress = scrollable > 0 ? clamp(scrolled / scrollable, 0, 1) : 0;
+}
+
+/** rAF: read latest progress -> timeline instruction -> compose the two layers. */
+function tick(): void {
+  requestAnimationFrame(tick);
+  if (!timeline) return;
+
+  // Gate: until frames are decoded, hold on the live opening.
+  let g = scrollProgress;
+  if (!framesReady) g = Math.min(g, timeline.openingEnd);
+
+  const ins = timeline.at(g);
+
+  // ---- 2D frame layer ----
+  ctx.clearRect(0, 0, frameCanvas.width, frameCanvas.height);
+  if (ins.frameIndex !== null) {
+    const a = frames[reduceIndex(ins.frameIndex)];
+    if (a) drawCover(a, 1);
+    if (ins.frameB !== undefined && ins.frameBAlpha) {
+      const b = frames[reduceIndex(ins.frameB)];
+      if (b) drawCover(b, ins.frameBAlpha);
+    }
+  }
+
+  // ---- WebGL water layer (opening / close bookends) ----
+  if (ins.webgl && ins.webglOpacity > 0.001) {
+    if (water) {
+      water.setTexture(ins.webgl);
+      water.render(performance.now() - startTime, reduceMotion ? 0 : 1);
+      glCanvas.style.opacity = String(ins.webglOpacity);
+    } else {
+      // No-WebGL fallback: draw the still bath onto the 2D canvas.
+      const bath = baths[ins.webgl];
+      if (bath) drawCover(bath, ins.webglOpacity);
+      glCanvas.style.opacity = '0';
+    }
+  } else {
+    glCanvas.style.opacity = '0';
+  }
+
+  // ---- Overlays ----
+  introOverlay.style.opacity = String(ins.introTextOpacity);
+  if (ins.callout && ins.calloutOpacity > 0.01) {
+    calloutTextEl.textContent = ins.callout;
+    calloutEl.style.opacity = String(ins.calloutOpacity);
     calloutEl.hidden = false;
   } else {
     calloutEl.hidden = true;
   }
 }
 
-/** Recompute how far we are through the pinned scene (0..1). */
-function updateScrollProgress(): void {
-  const rect = sceneEl.getBoundingClientRect();
-  // Distance scrolled into the section vs. its scrollable length (height - 1vp).
-  const scrollable = sceneEl.offsetHeight - window.innerHeight;
-  const scrolled = -rect.top;
-  scrollProgress = scrollable > 0 ? clamp(scrolled / scrollable, 0, 1) : 0;
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-/** rAF loop: read latest progress -> frame index -> draw. Never draw in the
- *  scroll handler directly (keeps it smooth). */
-function tick(): void {
-  if (ready) {
-    const maxIndex = manifest.frameCount - 1;
-    const index = Math.round(scrollProgress * maxIndex);
-    drawFrame(index);
-  }
-  requestAnimationFrame(tick);
-}
-
 async function init(): Promise<void> {
   manifest = (await fetch('/frames/manifest.json').then((r) => r.json())) as Manifest;
+  timeline = new Timeline(manifest);
 
-  resizeCanvas();
-  window.addEventListener('resize', resizeCanvas);
+  // WebGL water layer (opening + close). Fall back gracefully if unavailable.
+  try {
+    water = new WaterLayer(glCanvas);
+  } catch (e) {
+    console.warn('[icebath] WebGL unavailable, using still-bath fallback', e);
+    water = null;
+  }
 
-  // Lenis smooth scroll makes the frame scrub feel buttery rather than steppy.
-  const lenis = new Lenis({ lerp: 0.1 });
-  lenis.on('scroll', updateScrollProgress);
-  function raf(time: number) {
-    lenis.raf(time);
+  resize();
+  window.addEventListener('resize', resize);
+
+  // Load the two bath textures first so the live opening shows immediately.
+  const [openBath, closeBath] = await Promise.all([
+    fetchBitmap('/webgl/bath-open.jpg'),
+    fetchBitmap('/webgl/bath-close.jpg'),
+  ]);
+  baths.open = openBath;
+  baths.close = closeBath;
+  if (water) {
+    water.loadTexture('open', openBath);
+    water.loadTexture('close', closeBath);
+  }
+
+  // Smooth scroll (skipped for reduced motion so native scroll is respected).
+  if (!reduceMotion) {
+    const lenis = new Lenis({ lerp: 0.08 });
+    lenis.on('scroll', updateScrollProgress);
+    const raf = (t: number) => {
+      lenis.raf(t);
+      requestAnimationFrame(raf);
+    };
     requestAnimationFrame(raf);
   }
-  requestAnimationFrame(raf);
-  // Fallback for any non-Lenis scroll (e.g. keyboard) and initial position.
   window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  updateScrollProgress();
 
-  requestAnimationFrame(tick);
+  requestAnimationFrame(tick); // start rendering (opening water is live now)
 
   await preloadFrames();
-
-  ready = true;
-  updateScrollProgress();
-  drawFrame(Math.round(scrollProgress * (manifest.frameCount - 1)), true);
+  framesReady = true;
   loadingEl.classList.add('hidden');
 }
 
 init().catch((err) => {
-  console.error('[icebath-slice] init failed:', err);
-  loadingEl.textContent = 'Failed to load sequence.';
+  console.error('[icebath] init failed:', err);
+  loadingText.textContent = 'failed to load';
 });

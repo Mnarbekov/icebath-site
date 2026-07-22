@@ -2,44 +2,60 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Icebath - scroll slice</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Into the Ice - a scroll cinematic</title>
     <meta
       name="description"
-      content="B-041 vertical slice: pinned-canvas scroll frame-swap proof."
+      content="A scroll-driven cinematic: the first 60 seconds of an ice bath. Built as a craft showcase."
     />
+    <meta property="og:title" content="Into the Ice" />
+    <meta property="og:description" content="A scroll-driven cinematic showcase." />
   </head>
   <body>
     <!-- Intro spacer: normal-flow content before the pin starts -->
     <section class="spacer intro">
       <div class="spacer-inner">
-        <h1>Icebath</h1>
-        <p class="hint">Scroll down to jump in</p>
-        <p class="sub">(vertical slice - scroll-driven frame sequence)</p>
+        <h1>Into the Ice</h1>
+        <p class="sub">the first sixty seconds - a scroll cinematic</p>
         <div class="scroll-cue" aria-hidden="true">&#8595;</div>
       </div>
     </section>
 
-    <!-- Pinned scene: tall section, sticky canvas inside. Scrolling through the
-         section height scrubs the frame sequence. -->
+    <!-- Pinned scene: the whole cinematic scrubs while this tall section scrolls. -->
     <section class="scene" id="scene">
       <div class="sticky">
+        <!-- 2D frame sequence (bottom layer) -->
         <canvas id="frame-canvas"></canvas>
-        <div class="loading" id="loading">
-          <span class="loading-text">Loading sequence...</span>
+        <!-- Live WebGL water bookends (top layer, opacity-driven) -->
+        <canvas id="gl-canvas"></canvas>
+
+        <!-- Opening call to action, over the live water -->
+        <div class="intro-overlay" id="intro-overlay">
+          <div class="jump-word">jump</div>
+          <p class="jump-hint">scroll to jump in</p>
+          <div class="arrows" aria-hidden="true">
+            <span>&#8595;</span><span>&#8595;</span><span>&#8595;</span>
+          </div>
         </div>
+
+        <!-- Scroll-triggered data callouts -->
         <div class="callout" id="callout" hidden>
           <p id="callout-text"></p>
         </div>
-        <div class="progress" id="progress">frame 0 / 16</div>
+
+        <!-- Loading state while frames preload (water runs immediately behind) -->
+        <div class="loading" id="loading">
+          <div class="loading-bar"><span id="loading-fill"></span></div>
+          <span class="loading-text" id="loading-text">loading</span>
+        </div>
       </div>
     </section>
 
-    <!-- Outro spacer: normal-flow content after the pin ends -->
+    <!-- Outro spacer -->
     <section class="spacer outro">
       <div class="spacer-inner">
-        <h2>End of slice</h2>
-        <p class="sub">Pin released. Swap in the full sequence to extend.</p>
+        <h2>Stillness.</h2>
+        <p class="sub">She rests. The bath is alive again, where we began.</p>
       </div>
     </section>
 

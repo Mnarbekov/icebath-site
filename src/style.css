@@ -3,6 +3,7 @@
   --bg-blue: #0a2540;
   --ink: #eaf2ff;
   --accent: #7fb4ff;
+  --cyber: #29e6ff; /* cyberpunk accent, used from impact onward (callouts) */
   color-scheme: dark;
 }
 
@@ -10,7 +11,7 @@
   box-sizing: border-box;
 }
 
-/* CSS reset so [hidden] wins over any display rule (team gotcha). */
+/* [hidden] must beat any display rule (team gotcha). */
 [hidden] {
   display: none !important;
 }
@@ -24,7 +25,7 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-/* Intro / outro spacers: short, so the pin start/end is obvious. */
+/* Intro / outro spacers keep the pin start/end obvious. */
 .spacer {
   min-height: 90vh;
   display: flex;
@@ -34,34 +35,32 @@ body {
 }
 
 .spacer.intro {
-  background: linear-gradient(180deg, #0a2540 0%, #061a30 100%);
+  background: radial-gradient(120% 80% at 50% 20%, #0a2540 0%, #061a30 60%, #04101f 100%);
 }
 
 .spacer.outro {
-  background: linear-gradient(180deg, #061a30 0%, #04101f 100%);
+  background: radial-gradient(120% 80% at 50% 80%, #0a2540 0%, #061a30 60%, #04101f 100%);
 }
 
 .spacer-inner h1 {
   font-size: clamp(3rem, 10vw, 7rem);
   margin: 0 0 0.25em;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
+  font-weight: 300;
 }
 
 .spacer-inner h2 {
   font-size: clamp(2rem, 6vw, 4rem);
   margin: 0 0 0.25em;
-}
-
-.hint {
-  font-size: clamp(1.1rem, 2.6vw, 1.6rem);
-  color: var(--accent);
-  margin: 0;
+  font-weight: 300;
+  letter-spacing: 0.04em;
 }
 
 .sub {
   color: #7f97b8;
-  font-size: 0.95rem;
+  font-size: clamp(0.85rem, 2vw, 1.05rem);
   margin: 0.5em 0 0;
+  letter-spacing: 0.02em;
 }
 
 .scroll-cue {
@@ -83,37 +82,122 @@ body {
   }
 }
 
-/* The tall scene owns the scroll distance that maps to the frame range.
-   500vh => ~4 viewport heights of scrubbing for 17 frames. */
+/* The tall scene owns the scroll distance mapped to the whole cinematic. */
 .scene {
   position: relative;
-  height: 500vh;
+  height: 900vh;
 }
 
-/* The sticky child pins to the viewport while the .scene scrolls past it. */
 .sticky {
   position: sticky;
   top: 0;
   height: 100vh;
   width: 100%;
   overflow: hidden;
-  background: #000;
+  background: #04101f;
 }
 
-#frame-canvas {
+#frame-canvas,
+#gl-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.loading {
+/* gl layer sits above the frames; its opacity is driven by the timeline. */
+#gl-canvas {
+  z-index: 2;
+}
+
+.intro-overlay {
   position: absolute;
   inset: 0;
+  z-index: 3;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #04101f;
-  transition: opacity 0.4s ease;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 2px 24px rgba(4, 16, 31, 0.6);
+}
+
+.jump-word {
+  font-size: clamp(3rem, 12vw, 8rem);
+  font-weight: 300;
+  letter-spacing: 0.35em;
+  text-indent: 0.35em; /* balance the tracking */
+  color: rgba(234, 242, 255, 0.92);
+}
+
+.jump-hint {
+  margin: 0.4em 0 0;
+  font-size: clamp(0.9rem, 2.2vw, 1.15rem);
+  letter-spacing: 0.18em;
+  color: rgba(127, 180, 255, 0.85);
+  text-transform: uppercase;
+}
+
+.arrows {
+  margin-top: 1.4rem;
+  display: flex;
+  gap: 0.5rem;
+  color: rgba(127, 180, 255, 0.7);
+  font-size: 1.3rem;
+}
+
+.arrows span {
+  animation: bob 1.8s ease-in-out infinite;
+}
+.arrows span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.arrows span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+/* Cyberpunk-accent data callout (impact onward). */
+.callout {
+  position: absolute;
+  left: 50%;
+  bottom: 12%;
+  z-index: 4;
+  transform: translateX(-50%);
+  max-width: min(86vw, 640px);
+  padding: 0.75em 1.4em;
+  text-align: center;
+  background: rgba(4, 16, 31, 0.55);
+  border: 1px solid rgba(41, 230, 255, 0.5);
+  border-radius: 4px;
+  backdrop-filter: blur(8px);
+  box-shadow:
+    0 0 24px rgba(41, 230, 255, 0.25),
+    inset 0 0 12px rgba(41, 230, 255, 0.08);
+  will-change: opacity;
+}
+
+.callout p {
+  margin: 0;
+  font-size: clamp(1rem, 2.8vw, 1.5rem);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  text-shadow: 0 0 14px rgba(41, 230, 255, 0.4);
+}
+
+.loading {
+  position: absolute;
+  left: 50%;
+  bottom: 2rem;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  transition: opacity 0.5s ease;
 }
 
 .loading.hidden {
@@ -121,36 +205,26 @@ body {
   pointer-events: none;
 }
 
+.loading-bar {
+  width: 140px;
+  height: 2px;
+  background: rgba(127, 180, 255, 0.2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.loading-fill,
+#loading-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+
 .loading-text {
-  color: var(--accent);
-  font-size: 1rem;
-  letter-spacing: 0.08em;
+  color: rgba(127, 180, 255, 0.75);
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-}
-
-.callout {
-  position: absolute;
-  left: 50%;
-  bottom: 14%;
-  transform: translateX(-50%);
-  padding: 0.6em 1.2em;
-  background: rgba(4, 16, 31, 0.55);
-  border: 1px solid rgba(127, 180, 255, 0.35);
-  border-radius: 999px;
-  backdrop-filter: blur(6px);
-}
-
-.callout p {
-  margin: 0;
-  font-size: clamp(1rem, 2.4vw, 1.4rem);
-  color: var(--ink);
-}
-
-.progress {
-  position: absolute;
-  right: 1rem;
-  bottom: 1rem;
-  font-size: 0.75rem;
-  color: rgba(234, 242, 255, 0.5);
-  font-variant-numeric: tabular-nums;
 }

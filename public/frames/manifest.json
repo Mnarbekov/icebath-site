@@ -1,15 +1,19 @@
 {
-  "frameCount": 17,
-  "variants": ["placeholder"],
-  "path": "/frames/frame_%04d.png",
+  "frameCount": 125,
   "fps": 30,
-  "note": "Vertical-slice placeholder sequence (feasibility-spike interpolated underwater frames, 1536x1024). Swap in the real WebP sequence + longer manifest for the full build; the frontend only needs frameCount + path to grow.",
+  "variants": ["desktop", "mobile"],
+  "framePath": "frames/{variant}/frame_{index:04d}.webp",
   "beats": [
-    {
-      "id": "underwater-sink",
-      "startFrame": 0,
-      "endFrame": 16,
-      "callout": { "text": "She sinks.", "triggerFrame": 8 }
-    }
+    { "id": "p1_opening",        "render": "webgl",  "scene": "water_topdown",       "transitionOut": "crossfade" },
+    { "id": "p1b_side",          "render": "frames", "startFrame": 0,   "endFrame": 0,   "transitionIn": "crossfade" },
+    { "id": "fall_descent",      "render": "frames", "startFrame": 1,   "endFrame": 33,  "transitionIn": "crossfade" },
+    { "id": "fall_impact",       "render": "frames", "startFrame": 33,  "endFrame": 73,  "transitionIn": "morph" },
+    { "id": "impact_underwater", "render": "frames", "startFrame": 73,  "endFrame": 105, "transitionIn": "morph" },
+    { "id": "face_eyes_open",    "render": "frames", "startFrame": 106, "endFrame": 122, "transitionIn": "crossfade" },
+    { "id": "brain",             "render": "frames", "startFrame": 123, "endFrame": 123, "transitionIn": "crossfade",
+      "callout": { "text": "First 10 seconds: your body fires an alarm.", "triggerFrame": 123 } },
+    { "id": "circulation",       "render": "frames", "startFrame": 124, "endFrame": 124, "transitionIn": "crossfade",
+      "callout": { "text": "Up to 60 seconds: your body fights to protect your core.", "triggerFrame": 124 } },
+    { "id": "p11_final",         "render": "webgl",  "scene": "water_topdown_girl",  "transitionIn": "crossfade" }
   ]
 }
