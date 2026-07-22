@@ -40,6 +40,7 @@ const autoscrollBtn = document.getElementById('autoscroll') as HTMLButtonElement
 const autoscrollIcon = autoscrollBtn.querySelector('.as-icon')!;
 const autoscrollLabel = autoscrollBtn.querySelector('.as-label')!;
 const jumpinEl = document.getElementById('jumpin')!;
+const stillnessEl = document.getElementById('stillness')!;
 const scrollhintEl = document.getElementById('scrollhint')!;
 
 const frames: (ImageBitmap | undefined)[] = [];
@@ -152,6 +153,11 @@ let autoActive = false;
 let autoRAF = 0;
 let autoLast = 0;
 let atEnd = false;
+// "Stillness" closing title: dropped in once the close bookend is in view.
+let stillnessArmed = false;
+let stillnessSettled = false;
+const STILL_TRIGGER = 0.955; // close bookend fully in view (phase 11 spans ~0.914..1)
+const STILL_FADE_START = 0.925; // below this, hidden
 const AUTO_DURATION_S = 13; // ~2x quicker again (was 26); brisk auto playthrough
 
 function maxScroll(): number {
@@ -212,11 +218,16 @@ function reScrollToTop(): void {
  * we anchor to that instead of the panel edge - otherwise the big hero word sits
  * far above the water. */
 const OVAL_TOP_FRAC = 0.133;
-function positionJumpin(): void {
+/** Place a hero title just above the bath OVAL rim (shared by Jump In + Stillness). */
+function positionAboveOval(el: HTMLElement): void {
   const r = panelEl.getBoundingClientRect();
   const ovalTop = r.top + r.height * OVAL_TOP_FRAC;
   const gap = 12; // ~12px visible gap above the rim
-  jumpinEl.style.top = `${Math.max(4, ovalTop - jumpinEl.offsetHeight - gap)}px`;
+  el.style.top = `${Math.max(4, ovalTop - el.offsetHeight - gap)}px`;
+}
+function positionJumpin(): void {
+  positionAboveOval(jumpinEl);
+  positionAboveOval(stillnessEl);
 }
 
 /** Per-frame overlay update from the latest scroll progress. */
@@ -225,6 +236,20 @@ function updateOverlays(progress: number): void {
   const jOpacity = clamp(1 - progress / 0.1, 0, 1);
   jumpinEl.style.opacity = jOpacity.toFixed(3);
   jumpinEl.style.transform = `translate(-50%, ${(-progress * window.innerHeight * 0.7).toFixed(1)}px)`;
+
+  // "Stillness": arrives once the close bookend is fully in view (near the end),
+  // dropping in from the top exactly like Jump In, then holding in place. Its
+  // opacity tracks proximity to the end so scrolling back up hides it (but the
+  // drop-in only plays once).
+  const stillOpacity = clamp((progress - STILL_FADE_START) / (STILL_TRIGGER - STILL_FADE_START), 0, 1);
+  if (progress >= STILL_TRIGGER && !stillnessArmed) {
+    stillnessArmed = true;
+    positionAboveOval(stillnessEl);
+    stillnessEl.classList.add('jumpin-enter'); // reveal + drop-in (once)
+  }
+  if (stillnessSettled) {
+    stillnessEl.style.opacity = stillOpacity.toFixed(3);
+  }
 
   // Scroll hint: a one-time nudge that fades out as soon as scrolling begins.
   scrollhintEl.style.opacity = clamp(1 - progress / 0.05, 0, 1).toFixed(3);
@@ -401,6 +426,12 @@ async function init(): Promise<void> {
   // Once the entrance drop finishes, hand transform/opacity control back to the
   // scroll handler (the filled animation would otherwise keep overriding it).
   jumpinEl.addEventListener('animationend', () => { jumpinEl.style.animation = 'none'; }, { once: true });
+  // Stillness: after its (end-triggered) drop settles, clear the animation so
+  // updateOverlays can hold/fade it by scroll proximity to the end.
+  stillnessEl.addEventListener('animationend', () => {
+    stillnessEl.style.animation = 'none';
+    stillnessSettled = true;
+  }, { once: true });
   wireAffordances();
 
   requestAnimationFrame(tick); // start rendering (opening water is live now)
