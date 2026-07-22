@@ -168,7 +168,12 @@ function tick(): void {
   if (ins.webgl && ins.webglOpacity > 0.001) {
     if (water) {
       water.setTexture(ins.webgl);
-      water.render(performance.now() - startTime, reduceMotion ? 0 : 1);
+      // The ambient bath shimmer stays alive even under prefers-reduced-motion:
+      // it is gentle in-place water/light motion (not scroll-linked parallax),
+      // and a living bath is the whole point of the opening/close bookends.
+      // Reduced-motion still governs the scroll cinematic (Lenis off + frame
+      // stepping) elsewhere.
+      water.render(performance.now() - startTime, 1);
       glCanvas.style.opacity = String(ins.webglOpacity);
     } else {
       const bath = baths[ins.webgl];
