@@ -40,14 +40,18 @@ type Phase =
   | { kind: 'play'; from: number; to: number; weight: number }
   | { kind: 'frame'; frame: number; callout?: string; weight: number }
   | { kind: 'xfade'; from: State; to: State; weight: number }
-  // Opening choreography (Misha's directed F1 -> F2 -> F3 move, arch doc 8.2):
-  //  f1f2: crossfade the live top-down bath (F1) out while the side-view bath
-  //        cutout (F2) fades in, both centered in the 70% panel.
+  // Opening choreography (Misha's directed rotate-then-drop move, arch doc 8.2):
+  //  f1turn: crossfade the live top-down bath (F1) out while the turning
+  //          (aerial-oblique ~55 deg) bath cutout fades in, centered - the
+  //          camera pitching from overhead toward oblique.
+  //  turnf2: crossfade the turning bath to the side-on bath (F2), still centered
+  //          at the same scale so the bath keeps rotating in place.
   //  f2park: F2 slides straight DOWN to a fixed resting stop and HOLDS there
   //          (rim + water surface parked near the panel bottom).
   //  f2f3: with the bath parked, the falling-girl-with-sky frame (F3) fades in;
   //        the parked bath hands off to F3 (which has its own water) at the end.
-  | { kind: 'f1f2'; weight: number }
+  | { kind: 'f1turn'; weight: number }
+  | { kind: 'turnf2'; weight: number }
   | { kind: 'f2park'; weight: number }
   | { kind: 'f2f3'; fall: number; weight: number };
 
@@ -76,6 +80,9 @@ export interface RenderInstruction {
    *  canvas height; 0 = centered, positive = translated down). */
   sideBathOpacity?: number;
   sideBathOffsetY?: number;
+  /** turning (aerial-oblique) bath cutout opacity, drawn centered at the same
+   *  scale as F1/F2 so the opening reads as the bath rotating in place. */
+  turnOpacity?: number;
   /** opaque sky backdrop (grade-matched to the fall frame) shown behind the
    *  parked bath during the opening move: 0 = off. Drawn as the BACK layer so
    *  the falling-girl frame can crossfade in over it seamlessly. */
@@ -173,18 +180,19 @@ export class Timeline {
     // Scroll weights: the plunge is the hero motion so it owns the most scroll.
     this.phases = [
       { kind: 'webgl', tex: 'open', weight: 8 }, // 0  F1: live top-down bath hold
-      { kind: 'f1f2', weight: 4 }, // 1  F1 -> F2 (side-view bath cutout), centered
-      { kind: 'f2park', weight: 4 }, // 2  F2 slides down to its parked stop and holds
-      { kind: 'f2f3', fall: fallStart, weight: 5 }, // 3  bath parked; F3 fades in
-      { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 4 (fall/impact/underwater)
-      { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 5
-      { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 6 (face/eyes-open)
-      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 7
-      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 8
-      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 9
-      { kind: 'frame', frame: circF, callout: 'circ', weight: 9 }, // 10
-      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 11
-      { kind: 'webgl', tex: 'close', weight: 10 }, // 12
+      { kind: 'f1turn', weight: 3 }, // 1  F1 (top-down) -> turning (oblique)
+      { kind: 'turnf2', weight: 3 }, // 2  turning (oblique) -> F2 (side-on)
+      { kind: 'f2park', weight: 4 }, // 3  F2 slides down to its parked stop and holds
+      { kind: 'f2f3', fall: fallStart, weight: 5 }, // 4  bath parked; F3 fades in
+      { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 5 (fall/impact/underwater)
+      { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 6
+      { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 7 (face/eyes-open)
+      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 8
+      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 9
+      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 10
+      { kind: 'frame', frame: circF, callout: 'circ', weight: 9 }, // 11
+      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 12
+      { kind: 'webgl', tex: 'close', weight: 10 }, // 13
     ];
     void p1b; // p1b_side is now superseded by the F2 side-bath cutout layer
 
@@ -210,13 +218,13 @@ export class Timeline {
   private buildColorStops(): void {
     const stops: { g: number; hex: string }[] = [
       { g: 0.0, hex: '#C9D8E2' }, // Opening (identical to close)
-      { g: this.gAt(4, 0.154), hex: '#9CC0DD' }, // Fall (sky/air)
-      { g: this.gAt(4, 0.5), hex: '#49A6C6' }, // Impact (whitewater cyan)
-      { g: this.gAt(4, 0.904), hex: '#123A5A' }, // Underwater (deep ocean)
-      { g: this.gAt(6, 0.1), hex: '#0E2C46' }, // Face relaxed (calm navy)
-      { g: this.gAt(6, 0.9), hex: '#15436A' }, // Eyes open (steel-blue jolt)
-      { g: this.gAt(8, 0.5), hex: '#1E2A57' }, // Brain (cyber indigo)
-      { g: this.gAt(10, 0.5), hex: '#331C55' }, // Circulation (violet-magenta)
+      { g: this.gAt(5, 0.154), hex: '#9CC0DD' }, // Fall (sky/air)
+      { g: this.gAt(5, 0.5), hex: '#49A6C6' }, // Impact (whitewater cyan)
+      { g: this.gAt(5, 0.904), hex: '#123A5A' }, // Underwater (deep ocean)
+      { g: this.gAt(7, 0.1), hex: '#0E2C46' }, // Face relaxed (calm navy)
+      { g: this.gAt(7, 0.9), hex: '#15436A' }, // Eyes open (steel-blue jolt)
+      { g: this.gAt(9, 0.5), hex: '#1E2A57' }, // Brain (cyber indigo)
+      { g: this.gAt(11, 0.5), hex: '#331C55' }, // Circulation (violet-magenta)
       { g: 1.0, hex: '#C9D8E2' }, // Close (identical to opening)
     ];
     this.colorStops = stops.map((s) => ({ g: s.g, lab: rgbToOklab(hexToRgb(s.hex)) }));
@@ -286,14 +294,25 @@ export class Timeline {
         }
         break;
       }
-      case 'f1f2': {
-        // Live top-down bath (F1, webgl) crossfades out; the side-view bath
-        // cutout (F2) fades in, both centered in the panel.
+      case 'f1turn': {
+        // Live top-down bath (F1, webgl on the top canvas) crossfades OUT while
+        // the turning (oblique) bath cutout fades IN on the 2D layer beneath,
+        // centered at the same scale: the camera pitching from overhead.
+        const k = smoothstep(0, 1, t);
         out.webgl = 'open';
-        out.webglOpacity = 1 - t;
-        out.sideBathOpacity = smoothstep(0, 1, t);
+        out.webglOpacity = 1 - k;
+        out.turnOpacity = k;
+        out.panelShadow = 0; // transparent cutouts on the surround: no rectangle
+        break;
+      }
+      case 'turnf2': {
+        // Turning (oblique) bath crossfades to the side-on bath (F2), still
+        // centered at the same scale so the rotation continues in place.
+        const k = smoothstep(0, 1, t);
+        out.turnOpacity = 1 - k;
+        out.sideBathOpacity = k;
         out.sideBathOffsetY = 0;
-        out.panelShadow = 0; // both F1 and F2 are transparent-on-surround: no rectangle
+        out.panelShadow = 0;
         break;
       }
       case 'f2park': {

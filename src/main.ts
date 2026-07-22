@@ -59,6 +59,7 @@ const scrollhintEl = document.getElementById('scrollhint')!;
 const frames: (ImageBitmap | undefined)[] = [];
 const baths: Record<string, ImageBitmap> = {};
 let sideBath: ImageBitmap | null = null; // F2: side-view bath cutout (opening move)
+let turningBath: ImageBitmap | null = null; // aerial-oblique bath cutout (F1 -> F2 rotation)
 let skyBackdrop: ImageBitmap | null = null; // opaque sky behind the parked bath (F2 -> F3)
 let manifest: Manifest;
 let timeline: Timeline;
@@ -342,6 +343,13 @@ function tick(): void {
     }
   }
 
+  // ---- Turning (oblique) bath cutout: the mid-rotation between the top-down
+  //      live bath (F1) and the side-on bath (F2). Drawn centered at the same
+  //      scale so the opening reads as the bath rotating in place. ----
+  if (turningBath && (ins.turnOpacity ?? 0) > 0.001) {
+    drawCover(turningBath, ins.turnOpacity);
+  }
+
   // ---- F2 side-bath cutout (opening move): drawn ON TOP of the 2D frame so
   //      it can slide down and reveal F3 (the falling scene) behind it. ----
   if (sideBath && (ins.sideBathOpacity ?? 0) > 0.001) {
@@ -395,18 +403,20 @@ async function init(): Promise<void> {
   resize();
   window.addEventListener('resize', resize);
 
-  const [openBath, closeBath, openMask, closeMask, f2, sky] = await Promise.all([
+  const [openBath, closeBath, openMask, closeMask, f2, sky, turning] = await Promise.all([
     fetchBitmap('/webgl/bath-open.png'),
     fetchBitmap('/webgl/bath-close.png'),
     fetchMaskBitmap('/webgl/bath-open-mask.png'),
     fetchMaskBitmap('/webgl/bath-close-mask.png'),
     fetchBitmap('/webgl/frame2-sidebath.png'),
     fetchBitmap('/webgl/sky-backdrop.png'),
+    fetchBitmap('/webgl/bath-turning.png'),
   ]);
   baths.open = openBath;
   baths.close = closeBath;
   sideBath = f2;
   skyBackdrop = sky;
+  turningBath = turning;
   if (water) {
     water.loadTexture('open', openBath);
     water.loadTexture('close', closeBath);
