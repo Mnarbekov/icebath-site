@@ -82,20 +82,21 @@ void main() {
   float waterEff = water * freeAll;
 
   // --- 1. Two-octave refraction ripple on the water -----------------------
-  // A slow large swell plus a finer chop, offset as a small UV refraction.
-  float sw = noise(uv * 5.0  + vec2(t * 0.035, -t * 0.025));
-  float swb= noise(uv * 5.0  + vec2(17.0, 9.0) + vec2(-t * 0.028, t * 0.031));
-  float ch = noise(uv * 14.0 + vec2(-t * 0.09, t * 0.07));
-  float chb= noise(uv * 14.0 + vec2(4.0, 21.0) + vec2(t * 0.08, t * 0.10));
-  vec2 rippleDisp = (vec2(sw, swb) - 0.5) * 0.0045 + (vec2(ch, chb) - 0.5) * 0.0018;
+  // A large swell plus a finer chop, offset as a UV refraction. Clearly visible
+  // but still smooth/organic (calm, not choppy).
+  float sw = noise(uv * 5.0  + vec2(t * 0.11, -t * 0.08));
+  float swb= noise(uv * 5.0  + vec2(17.0, 9.0) + vec2(-t * 0.09, t * 0.10));
+  float ch = noise(uv * 13.0 + vec2(-t * 0.26, t * 0.21));
+  float chb= noise(uv * 13.0 + vec2(4.0, 21.0) + vec2(t * 0.23, t * 0.28));
+  vec2 rippleDisp = (vec2(sw, swb) - 0.5) * 0.011 + (vec2(ch, chb) - 0.5) * 0.005;
   rippleDisp *= waterEff;
 
-  // --- 2. Tiny per-cube ice bob (rigid, phase-offset by the G grey value) --
-  // Offset the SAMPLED uv a couple of pixels so the baked cube gently rises,
-  // settles and micro-tilts. Kept tiny so no hole is revealed behind it.
+  // --- 2. Per-cube ice bob (rigid, phase-offset by the G grey value) -------
+  // Offset the SAMPLED uv a few pixels so the baked cube visibly rises, settles
+  // and micro-tilts. Kept small enough that no hole is revealed behind it.
   float phase = ice * TAU * 3.7;
-  float bob = sin(t * 0.55 + phase) * (1.8 / uImage.y);        // vertical rise/settle
-  float sway = sin(t * 0.42 + phase * 1.3) * (0.8 / uImage.x); // faint horizontal tilt
+  float bob = sin(t * 1.15 + phase) * (4.0 / uImage.y);        // vertical rise/settle
+  float sway = sin(t * 0.9 + phase * 1.3) * (2.0 / uImage.x);  // faint horizontal tilt
   vec2 iceDisp = vec2(sway, -bob) * step(0.02, ice);
 
   vec2 sampleUv = clamp(cuv + rippleDisp + iceDisp, 0.0, 1.0);
@@ -104,20 +105,21 @@ void main() {
   float alpha = texture2D(uTex, cuv).a;
 
   // --- 3. Animated caustics on the water ----------------------------------
-  // Wavering light bands - the strongest "this is water" cue. Kept low contrast.
-  float c1 = noise(uv * 7.0  + vec2(t * 0.06, t * 0.045));
-  float c2 = noise(uv * 11.0 - vec2(t * 0.05, t * 0.075));
-  float caustic = pow(clamp(c1 * c2 + 0.15, 0.0, 1.0), 3.0);
-  col += caustic * waterEff * 0.06 * vec3(0.72, 0.9, 1.0) * uAnim;
+  // Wavering light bands - the strongest "this is water" cue. Higher contrast
+  // and speed so it clearly reads as moving light, still soft-edged.
+  float c1 = noise(uv * 7.0  + vec2(t * 0.19, t * 0.14));
+  float c2 = noise(uv * 11.0 - vec2(t * 0.16, t * 0.24));
+  float caustic = pow(clamp(c1 * c2 + 0.12, 0.0, 1.0), 2.2);
+  col += caustic * waterEff * 0.16 * vec3(0.72, 0.9, 1.0) * uAnim;
 
-  // --- 4. One slow travelling specular shine sweep ------------------------
+  // --- 4. Travelling specular shine sweep ---------------------------------
   // A broad soft highlight band drifting across the shine-allow area.
-  float ang = t * 0.05;
+  float ang = t * 0.11;
   vec2 dir = vec2(cos(ang), sin(ang));
   float coord = dot(uv - 0.5, dir);
-  float center = (fract(t * 0.035) - 0.5) * 1.2;   // slow travel across the surface
-  float band = smoothstep(0.22, 0.0, abs(coord - center));
-  col += band * shineOk * freeAll * 0.10 * vec3(0.85, 0.95, 1.0) * uAnim;
+  float center = (fract(t * 0.085) - 0.5) * 1.2;   // travels across the surface
+  float band = smoothstep(0.26, 0.0, abs(coord - center));
+  col += band * shineOk * freeAll * 0.16 * vec3(0.85, 0.95, 1.0) * uAnim;
 
   gl_FragColor = vec4(col, alpha);
 }`;
