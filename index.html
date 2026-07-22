@@ -38,6 +38,20 @@
       </div>
     </section>
 
+    <!-- Subtle scroll-affordance overlays (body-level so they sit on the pale
+         surround margin and are never clipped by the pinned scene). All three
+         are deliberately low-contrast, small and calm - ink navy on the pale
+         icy surround, no attention animation. -->
+    <button id="autoscroll" class="affordance" type="button" aria-label="Auto-scroll the cinematic">
+      <span class="as-icon" aria-hidden="true">&#8595;</span><span class="as-label">Auto-scroll</span>
+    </button>
+
+    <div id="jumpin" aria-hidden="true">Jump In</div>
+
+    <div id="scrollhint" aria-hidden="true">
+      <span class="sh-label">scroll</span><span class="sh-arrow">&#8595;</span>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -35,6 +35,13 @@ const loadingText = document.getElementById('loading-text')!;
 const calloutEl = document.getElementById('callout')!;
 const calloutTextEl = document.getElementById('callout-text')!;
 
+// Subtle scroll-affordance overlays.
+const autoscrollBtn = document.getElementById('autoscroll') as HTMLButtonElement;
+const autoscrollIcon = autoscrollBtn.querySelector('.as-icon')!;
+const autoscrollLabel = autoscrollBtn.querySelector('.as-label')!;
+const jumpinEl = document.getElementById('jumpin')!;
+const scrollhintEl = document.getElementById('scrollhint')!;
+
 const frames: (ImageBitmap | undefined)[] = [];
 const baths: Record<string, ImageBitmap> = {};
 let manifest: Manifest;
@@ -42,6 +49,7 @@ let timeline: Timeline;
 let water: WaterLayer | null = null;
 let framesReady = false;
 let scrollProgress = 0;
+let lenis: Lenis | null = null;
 const startTime = performance.now();
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -107,6 +115,7 @@ function resize(): void {
   frameCanvas.width = w;
   frameCanvas.height = h;
   if (water) water.resize(w, h);
+  positionJumpin();
 }
 
 /** object-fit: cover math for a bitmap onto the 2D canvas. */
@@ -131,6 +140,122 @@ function updateScrollProgress(): void {
   const scrolled = -sceneEl.getBoundingClientRect().top;
   scrollProgress = scrollable > 0 ? clamp(scrolled / scrollable, 0, 1) : 0;
 }
+
+// ---------------------------------------------------------------------------
+// Subtle scroll affordances (auto-scroll button, "Jump In", scroll hint).
+// ---------------------------------------------------------------------------
+
+let autoActive = false;
+let autoRAF = 0;
+let autoLast = 0;
+let atEnd = false;
+const AUTO_DURATION_S = 78; // slow, meditative full-story playthrough
+
+function maxScroll(): number {
+  return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+}
+
+function startAutoscroll(): void {
+  if (autoActive || atEnd) return;
+  autoActive = true;
+  autoscrollBtn.classList.add('active');
+  // Drive raw window scroll directly; pause Lenis so its smoothing does not
+  // fight our constant-velocity advance. Manual input re-starts it.
+  if (lenis) lenis.stop();
+  autoLast = performance.now();
+  const step = (now: number): void => {
+    if (!autoActive) return;
+    const dt = Math.min(0.05, (now - autoLast) / 1000);
+    autoLast = now;
+    const max = maxScroll();
+    const vel = max / AUTO_DURATION_S;
+    let y = window.scrollY + vel * dt;
+    if (y >= max) {
+      window.scrollTo(0, max);
+      stopAutoscroll();
+      return;
+    }
+    window.scrollTo(0, y);
+    autoRAF = requestAnimationFrame(step);
+  };
+  autoRAF = requestAnimationFrame(step);
+}
+
+function stopAutoscroll(): void {
+  if (!autoActive) return;
+  autoActive = false;
+  cancelAnimationFrame(autoRAF);
+  autoscrollBtn.classList.remove('active');
+  if (lenis) lenis.start();
+}
+
+// A user scroll gesture during autoscroll returns control immediately. Our own
+// window.scrollTo never emits these, so there are no false cancels.
+function cancelOnUserInput(): void {
+  if (autoActive) stopAutoscroll();
+}
+
+function reScrollToTop(): void {
+  if (lenis) {
+    lenis.scrollTo(0, { duration: 1.4 });
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+/** Place "Jump In" just above the (pinned, centered) panel. */
+function positionJumpin(): void {
+  const r = panelEl.getBoundingClientRect();
+  const gap = Math.round(window.innerHeight * 0.03);
+  jumpinEl.style.top = `${Math.max(8, r.top - jumpinEl.offsetHeight - gap)}px`;
+}
+
+/** Per-frame overlay update from the latest scroll progress. */
+function updateOverlays(progress: number): void {
+  // "Jump In": scrolls up with the content and fades within the first 10%.
+  const jOpacity = clamp(1 - progress / 0.1, 0, 1);
+  jumpinEl.style.opacity = jOpacity.toFixed(3);
+  jumpinEl.style.transform = `translate(-50%, ${(-progress * window.innerHeight * 0.7).toFixed(1)}px)`;
+
+  // Scroll hint: a one-time nudge that fades out as soon as scrolling begins.
+  scrollhintEl.style.opacity = clamp(1 - progress / 0.05, 0, 1).toFixed(3);
+
+  // Auto-scroll button swaps to "Re-scroll" once the bottom is reached (by any
+  // means), and back once we leave the bottom.
+  const end = progress >= 0.995;
+  if (end !== atEnd) {
+    atEnd = end;
+    if (end) {
+      if (autoActive) stopAutoscroll();
+      autoscrollLabel.textContent = 'Re-scroll';
+      autoscrollIcon.innerHTML = '&#8593;'; // up arrow
+    } else {
+      autoscrollLabel.textContent = 'Auto-scroll';
+      autoscrollIcon.innerHTML = '&#8595;'; // down arrow
+    }
+  }
+}
+
+function wireAffordances(): void {
+  autoscrollBtn.addEventListener('click', () => {
+    if (atEnd) reScrollToTop();
+    else if (autoActive) stopAutoscroll();
+    else startAutoscroll();
+  });
+  window.addEventListener('wheel', cancelOnUserInput, { passive: true });
+  window.addEventListener('touchstart', cancelOnUserInput, { passive: true });
+  window.addEventListener('keydown', (e) => {
+    // Only navigation keys count as a scroll gesture.
+    if (
+      [
+        'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ', 'Spacebar',
+      ].includes(e.key)
+    ) {
+      cancelOnUserInput();
+    }
+  });
+}
+
 
 /** rAF: read latest progress -> timeline -> compose layers + surround color. */
 function tick(): void {
@@ -192,6 +317,9 @@ function tick(): void {
   } else {
     calloutEl.hidden = true;
   }
+
+  // ---- Subtle scroll affordances ----
+  updateOverlays(g);
 }
 
 async function init(): Promise<void> {
@@ -224,16 +352,19 @@ async function init(): Promise<void> {
   }
 
   if (!reduceMotion) {
-    const lenis = new Lenis({ lerp: 0.08 });
+    lenis = new Lenis({ lerp: 0.08 });
     lenis.on('scroll', updateScrollProgress);
     const raf = (t: number) => {
-      lenis.raf(t);
+      lenis!.raf(t);
       requestAnimationFrame(raf);
     };
     requestAnimationFrame(raf);
   }
   window.addEventListener('scroll', updateScrollProgress, { passive: true });
   updateScrollProgress();
+
+  positionJumpin();
+  wireAffordances();
 
   requestAnimationFrame(tick); // start rendering (opening water is live now)
 
