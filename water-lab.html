@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Water FX Lab - Into the Ice</title>
+    <style>
+      :root {
+        --surround: #c9d8e2;
+        --ink: #0b2233;
+        --panel-bg: #14212b;
+        --accent: #35d0e6;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        color: #e8f2f8;
+        background: #0a1620;
+        display: grid;
+        grid-template-columns: 1fr 360px;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      /* Stage: the bath preview, centered on the icy surround color. */
+      #stage {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--surround);
+        position: relative;
+      }
+      #gl-canvas {
+        width: min(78vh, calc(100% - 48px));
+        aspect-ratio: 3 / 2;
+        height: auto;
+        border-radius: 12px;
+        display: block;
+      }
+      #stage .hint {
+        position: absolute;
+        left: 16px;
+        bottom: 12px;
+        font-size: 12px;
+        color: #4a6070;
+        letter-spacing: 0.02em;
+      }
+
+      /* Controls panel */
+      #controls {
+        background: var(--panel-bg);
+        border-left: 1px solid #26333d;
+        overflow-y: auto;
+        padding: 16px 16px 40px;
+      }
+      #controls h1 {
+        font-size: 15px;
+        margin: 0 0 2px;
+        letter-spacing: 0.02em;
+      }
+      #controls .sub { font-size: 11px; color: #8aa2b0; margin: 0 0 14px; }
+
+      .topbar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+      .topbar label { font-size: 11px; color: #8aa2b0; display: block; margin-bottom: 3px; }
+      select, button {
+        font: inherit;
+        font-size: 13px;
+        color: #e8f2f8;
+        background: #1d2c37;
+        border: 1px solid #33454f;
+        border-radius: 7px;
+        padding: 7px 10px;
+        cursor: pointer;
+      }
+      button:hover, select:hover { border-color: var(--accent); }
+      button.primary { background: var(--accent); color: #062028; border-color: var(--accent); font-weight: 600; }
+      button.toggle-play { min-width: 84px; }
+
+      .group {
+        border: 1px solid #2a3841;
+        border-radius: 9px;
+        padding: 10px 12px 12px;
+        margin-bottom: 12px;
+        background: #182530;
+      }
+      .group-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      .group-head .title { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #bcd2de; }
+      .switch { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8aa2b0; }
+      .switch input { width: 14px; height: 14px; accent-color: var(--accent); }
+
+      .row { margin: 9px 0; }
+      .row .rlabel { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+      .row .rlabel .name { color: #cddee8; }
+      .row .rlabel .val { color: var(--accent); font-variant-numeric: tabular-nums; }
+      input[type='range'] { width: 100%; accent-color: var(--accent); }
+
+      #out {
+        width: 100%;
+        min-height: 150px;
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: #bfe9f2;
+        background: #0d1720;
+        border: 1px solid #2a3841;
+        border-radius: 8px;
+        padding: 10px;
+        resize: vertical;
+        white-space: pre;
+      }
+      .btnrow { display: flex; gap: 8px; margin: 8px 0 4px; }
+      .err { color: #ff8080; font-size: 12px; padding: 8px 0; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="gl-canvas"></canvas>
+      <div class="hint">Water FX Lab &middot; standalone tuning tool (not the scroll site)</div>
+    </div>
+
+    <div id="controls">
+      <h1>Water FX Lab</h1>
+      <p class="sub">Live-tunes the same shader used by the site (water.ts). Values map 1:1.</p>
+
+      <div class="topbar">
+        <div>
+          <label for="bath">Bath</label>
+          <select id="bath">
+            <option value="open">Opening (empty)</option>
+            <option value="close">Close (girl)</option>
+          </select>
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <button id="play" class="toggle-play">Freeze</button>
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <button id="reset">Reset bath</button>
+        </div>
+      </div>
+
+      <div id="groups"></div>
+
+      <div class="group">
+        <div class="group-head"><span class="title">Export</span></div>
+        <div class="btnrow">
+          <button id="copy" class="primary">Copy settings JSON</button>
+        </div>
+        <textarea id="out" readonly spellcheck="false"></textarea>
+      </div>
+
+      <div id="err" class="err" hidden></div>
+    </div>
+
+    <script type="module" src="/src/lab.ts"></script>
+  </body>
+</html>

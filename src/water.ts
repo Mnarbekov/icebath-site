@@ -29,6 +29,8 @@
  * Reduced motion sets anim = 0 to freeze all motion to the locked still.
  */
 
+import { type EffectParams, defaultParamsFor } from './waterParams';
+
 const VERT = `
 attribute vec2 aPos;
 varying vec2 vUv;
@@ -46,7 +48,14 @@ uniform float uTime;
 uniform vec2 uCanvas;
 uniform vec2 uImage;
 uniform float uAnim;      // 1 = animate, 0 = freeze (reduced motion)
-uniform float uClose;     // 0 = opening bath, 1 = close bath (girl) - drives per-bath gain
+
+// --- Tunable effect uniforms (see waterParams.ts) -----------------------
+uniform float uMaster;                 // master intensity over all effects
+uniform float uWarpOn, uCausticOn, uShineOn, uIceOn; // per-effect enables (1/0)
+uniform float uWarpAmp, uWarpSpeed, uWarpScale;
+uniform float uCausticOpacity, uCausticContrast, uCausticSpeed, uCausticScale;
+uniform float uShineBrightness, uShineWidth, uShineSpeed;
+uniform float uIceAmp, uIceSpeed;
 
 const float TAU = 6.28318530718;
 
@@ -83,12 +92,12 @@ float fbm(vec2 p) {
 
 // A domain that evolves IN PLACE: slow rotation about the oval centre plus a
 // gentle breathing scale. No single-vector scroll, so nothing marches across
-// and no parallel wave fronts can form.
+// and no parallel wave fronts can form. Speed + spatial scale are tunable.
 vec2 evolveDomain(vec2 uv, float tt) {
   vec2 p = uv - 0.5;
-  p = rot(tt * 0.13) * p;
-  p *= (1.0 + 0.05 * sin(tt * 0.117));
-  return p * 3.2 + 0.5;
+  p = rot(tt * 0.10 * uWarpSpeed) * p;
+  p *= (1.0 + 0.05 * sin(tt * 0.09 * uWarpSpeed));
+  return p * uWarpScale + 0.5;
 }
 
 void main() {
@@ -105,15 +114,6 @@ void main() {
   float t = uTime * uAnim;
   float waterEff = water * freeAll;
 
-  // --- Pass-2 per-bath effect levels (Iris arch.md 10.7) -------------------
-  // The close bath (girl) needs a stronger treatment because the protected
-  // figure shrinks the visible water area, so it reads far weaker at equal gain.
-  // mix(opening, close, uClose).
-  float warpAmp   = mix(0.018, 0.024, uClose);   // organic swirl displacement amplitude
-  float causticOp = mix(0.410, 0.513, uClose);   // caustic opacity (opening x2.0, close x2.5)
-  float shineB    = mix(0.190, 0.323, uClose);   // shine peak brightness (close x1.7)
-  float shineW    = mix(0.340, 0.384, uClose);   // shine band half-width (close x1.2)
-
   // --- Organic domain-warped water field (shared by warp + caustics) -------
   // Two-level domain warp of an in-place-evolving domain = curling, cloud-like
   // motion with NO linear fronts and no tiling bands (replaces the old
@@ -125,15 +125,15 @@ void main() {
   // --- 1. Organic warp displacement (subtle liquid underlayer only) --------
   // Reuse the swirling warp field (wv) as a divergence-free-looking vector so we
   // add no extra noise cost. Tiny amplitude so it never bends ice or the rim.
-  vec2 warpDisp = (wv - 0.5) * warpAmp * waterEff;
+  vec2 warpDisp = (wv - 0.5) * uWarpAmp * uWarpOn * uMaster * waterEff;
 
   // --- 2. Per-cube ice bob (rigid, phase-offset by the G grey value) -------
   // Offset the SAMPLED uv a few pixels so the baked cube visibly rises, settles
   // and micro-tilts. Kept small enough that no hole is revealed behind it.
   float phase = ice * TAU * 3.7;
-  float bob = sin(t * 1.15 + phase) * (4.0 / uImage.y);        // vertical rise/settle
-  float sway = sin(t * 0.9 + phase * 1.3) * (2.0 / uImage.x);  // faint horizontal tilt
-  vec2 iceDisp = vec2(sway, -bob) * step(0.02, ice);
+  float bob = sin(t * 1.15 * uIceSpeed + phase) * (4.0 / uImage.y);        // vertical rise/settle
+  float sway = sin(t * 0.9 * uIceSpeed + phase * 1.3) * (2.0 / uImage.x);  // faint horizontal tilt
+  vec2 iceDisp = vec2(sway, -bob) * step(0.02, ice) * uIceAmp * uIceOn * uMaster;
 
   vec2 sampleUv = clamp(cuv + warpDisp + iceDisp, 0.0, 1.0);
   vec3 col = texture2D(uTex, sampleUv).rgb;
@@ -142,19 +142,20 @@ void main() {
 
   // --- 3. Animated caustics on the water (PRIMARY motion) -----------------
   // The curling light Misha likes. Fed by the same swirling warp field so it
-  // reads as coherent moving light, not sparkle. Strengthened contrast/opacity.
-  float caustic = pow(clamp(fbm(warpUV) * 1.18 + 0.02, 0.0, 1.0), 2.0);
-  col += caustic * waterEff * causticOp * vec3(0.72, 0.9, 1.0) * uAnim;
+  // reads as coherent moving light, not sparkle. Optional extra in-place drift.
+  vec2 cDrift = vec2(cos(t * uCausticSpeed * 0.6), sin(t * uCausticSpeed * 0.45)) * (uCausticSpeed * 0.25);
+  float caustic = pow(clamp(fbm(warpUV * uCausticScale + cDrift) * 1.18 + 0.02, 0.0, 1.0), uCausticContrast);
+  col += caustic * waterEff * uCausticOpacity * uCausticOn * uMaster * vec3(0.72, 0.9, 1.0) * uAnim;
 
   // --- 4. Travelling specular shine sweep (SECONDARY accent) --------------
   // One broad, feathered highlight band drifting slowly across the shine-allow
-  // area (single sweep, ~11s). Slightly brighter and wider than before.
-  float ang = t * 0.11;
+  // area (single sweep). Brightness / width / speed are tunable.
+  float ang = t * 0.11 * uShineSpeed;
   vec2 dir = vec2(cos(ang), sin(ang));
   float coord = dot(uv - 0.5, dir);
-  float center = (fract(t * 0.085) - 0.5) * 1.2;   // travels across the surface
-  float band = smoothstep(shineW, 0.0, abs(coord - center));
-  col += band * shineOk * freeAll * shineB * vec3(0.85, 0.95, 1.0) * uAnim;
+  float center = (fract(t * 0.085 * uShineSpeed) - 0.5) * 1.2;   // travels across the surface
+  float band = smoothstep(uShineWidth, 0.0, abs(coord - center));
+  col += band * shineOk * freeAll * uShineBrightness * uShineOn * uMaster * vec3(0.85, 0.95, 1.0) * uAnim;
 
   gl_FragColor = vec4(col, alpha);
 }`;
@@ -184,6 +185,9 @@ export class WaterLayer {
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private cw = 1;
   private ch = 1;
+  // Per-bath tunable effect parameters. Defaults reproduce the baked look; the
+  // water lab overrides these live via setParams().
+  private paramsByBath = new Map<string, EffectParams>();
   // A neutral 1x1 fully-protected mask so a bath with no mask still renders as
   // the plain still (protect = 1 => every effect is zeroed).
   private fallbackMask: WebGLTexture;
@@ -220,7 +224,14 @@ export class WaterLayer {
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    for (const u of ['uTex', 'uMask', 'uTime', 'uCanvas', 'uImage', 'uAnim', 'uClose']) {
+    for (const u of [
+      'uTex', 'uMask', 'uTime', 'uCanvas', 'uImage', 'uAnim', 'uMaster',
+      'uWarpOn', 'uCausticOn', 'uShineOn', 'uIceOn',
+      'uWarpAmp', 'uWarpSpeed', 'uWarpScale',
+      'uCausticOpacity', 'uCausticContrast', 'uCausticSpeed', 'uCausticScale',
+      'uShineBrightness', 'uShineWidth', 'uShineSpeed',
+      'uIceAmp', 'uIceSpeed',
+    ]) {
       this.loc[u] = gl.getUniformLocation(prog, u);
     }
 
@@ -289,6 +300,16 @@ export class WaterLayer {
     if (this.entries.has(name)) this.current = name;
   }
 
+  /** Get the current effect params for a bath (defaults if never set). */
+  getParams(name: string): EffectParams {
+    return this.paramsByBath.get(name) ?? defaultParamsFor(name);
+  }
+
+  /** Live-override the effect params for a bath (used by the water lab). */
+  setParams(name: string, params: EffectParams): void {
+    this.paramsByBath.set(name, params);
+  }
+
   resize(w: number, h: number): void {
     this.cw = w;
     this.ch = h;
@@ -302,6 +323,7 @@ export class WaterLayer {
     const gl = this.gl;
     if (!this.current) return;
     const e = this.entries.get(this.current)!;
+    const p = this.getParams(this.current);
 
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -320,7 +342,25 @@ export class WaterLayer {
     gl.uniform2f(this.loc.uCanvas, this.cw, this.ch);
     gl.uniform2f(this.loc.uImage, e.w, e.h);
     gl.uniform1f(this.loc.uAnim, anim);
-    gl.uniform1f(this.loc.uClose, this.current === 'close' ? 1 : 0);
+
+    gl.uniform1f(this.loc.uMaster, p.master);
+    gl.uniform1f(this.loc.uWarpOn, p.warpOn ? 1 : 0);
+    gl.uniform1f(this.loc.uCausticOn, p.causticOn ? 1 : 0);
+    gl.uniform1f(this.loc.uShineOn, p.shineOn ? 1 : 0);
+    gl.uniform1f(this.loc.uIceOn, p.iceOn ? 1 : 0);
+    gl.uniform1f(this.loc.uWarpAmp, p.warpAmp);
+    gl.uniform1f(this.loc.uWarpSpeed, p.warpSpeed);
+    gl.uniform1f(this.loc.uWarpScale, p.warpScale);
+    gl.uniform1f(this.loc.uCausticOpacity, p.causticOpacity);
+    gl.uniform1f(this.loc.uCausticContrast, p.causticContrast);
+    gl.uniform1f(this.loc.uCausticSpeed, p.causticSpeed);
+    gl.uniform1f(this.loc.uCausticScale, p.causticScale);
+    gl.uniform1f(this.loc.uShineBrightness, p.shineBrightness);
+    gl.uniform1f(this.loc.uShineWidth, p.shineWidth);
+    gl.uniform1f(this.loc.uShineSpeed, p.shineSpeed);
+    gl.uniform1f(this.loc.uIceAmp, p.iceAmp);
+    gl.uniform1f(this.loc.uIceSpeed, p.iceSpeed);
+
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 }
