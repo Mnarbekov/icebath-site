@@ -185,8 +185,8 @@ export class Timeline {
     // Scroll weights: the plunge is the hero motion so it owns the most scroll.
     this.phases = [
       { kind: 'webgl', tex: 'open', weight: 8 }, // 0  F1: live top-down bath hold
-      { kind: 'f1turn', weight: 3 }, // 1  F1 (top-down) -> turning (oblique)
-      { kind: 'turnf2', weight: 3 }, // 2  turning (oblique) -> F2 (side-on)
+      { kind: 'f1turn', weight: 9 }, // 1  F1 (top-down) -> turning (oblique)
+      { kind: 'turnf2', weight: 9 }, // 2  turning (oblique) -> F2 (side-on)
       { kind: 'f2park', weight: 4 }, // 3  F2 slides down to its parked stop and holds
       { kind: 'f2f3', fall: fallStart, weight: 5 }, // 4  bath parked; F3 fades in
       { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 5 (fall/impact/underwater)
