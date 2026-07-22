@@ -21,7 +21,10 @@ const dprCap = isMobile ? 1.5 : 2;
 const REDUCED_FRAME_STEP = 4; // reduced-motion: snap to every Nth key pose
 
 const frameCanvas = document.getElementById('frame-canvas') as HTMLCanvasElement;
-const ctx = frameCanvas.getContext('2d', { alpha: false })!;
+// alpha:true so the transparent bath bookends let the scroll-driven surround
+// color show through the panel corners (no grey rectangle). Opaque frames still
+// fill the panel completely via cover-fit.
+const ctx = frameCanvas.getContext('2d', { alpha: true })!;
 const glCanvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
 const panelEl = document.getElementById('panel')!;
 const stickyEl = document.getElementById('sticky')!;
@@ -58,6 +61,17 @@ async function fetchBitmap(url: string): Promise<ImageBitmap> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url} -> ${r.status}`);
   return createImageBitmap(await r.blob());
+}
+
+/** Decode a mask PNG with NO alpha premultiply and NO color conversion, so the
+ *  packed RGB channels survive where A = 0 (the water/ice we animate). */
+async function fetchMaskBitmap(url: string): Promise<ImageBitmap> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} -> ${r.status}`);
+  return createImageBitmap(await r.blob(), {
+    premultiplyAlpha: 'none',
+    colorSpaceConversion: 'none',
+  });
 }
 
 async function preloadFrames(): Promise<void> {
@@ -182,15 +196,19 @@ async function init(): Promise<void> {
   resize();
   window.addEventListener('resize', resize);
 
-  const [openBath, closeBath] = await Promise.all([
-    fetchBitmap('/webgl/bath-open.jpg'),
-    fetchBitmap('/webgl/bath-close.jpg'),
+  const [openBath, closeBath, openMask, closeMask] = await Promise.all([
+    fetchBitmap('/webgl/bath-open.png'),
+    fetchBitmap('/webgl/bath-close.png'),
+    fetchMaskBitmap('/webgl/bath-open-mask.png'),
+    fetchMaskBitmap('/webgl/bath-close-mask.png'),
   ]);
   baths.open = openBath;
   baths.close = closeBath;
   if (water) {
     water.loadTexture('open', openBath);
     water.loadTexture('close', closeBath);
+    water.loadMask('open', openMask);
+    water.loadMask('close', closeMask);
   }
 
   if (!reduceMotion) {

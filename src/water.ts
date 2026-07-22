@@ -1,16 +1,32 @@
 /**
  * WaterLayer - a raw WebGL full-screen quad that renders a still bath image as a
- * texture with a real-time animated water shimmer (Rook arch doc section 3).
+ * texture and adds a real-time, authored effects layer so the opening and closing
+ * baths look genuinely ALIVE while preserving the exact photographic still
+ * (Rook arch doc section 10, Option A; Iris look-spec section 9.6).
  *
- * We reuse ONE gl canvas for both cinematic bookends: the opening (empty ice
- * bath, top-down) and the close (girl resting in the bath, top-down). Because
- * both source stills share identical framing, swapping the texture loop-closes
- * the piece exactly (Misha's symmetry redline).
+ * We reuse ONE gl canvas for both cinematic bookends: the opening (empty ice bath,
+ * top-down) and the close (girl resting in the bath, top-down). Because both source
+ * stills share identical framing, swapping the texture loop-closes the piece exactly
+ * (Misha's symmetry redline).
  *
- * The shimmer is confined to the water region via a blue/saturation mask so the
- * bath rim, the neutral surround and the figure stay stable while the water
- * ripples and a specular highlight drifts across it - genuinely "alive", not a
- * looping video.
+ * The bath stills are TRANSPARENT PNGs (transparent outside the oval rim), so the
+ * scroll-driven surround color shows through the corners - the bath oval floats on
+ * the surround, no grey rectangle. The canvas is therefore created with alpha and
+ * cleared to fully transparent each frame; the fragment writes the still's own alpha.
+ *
+ * Effects are aimed by an AUTHORED RGBA mask per bath (painted by Iris, pixel-aligned
+ * to the still, 1536x1024):
+ *   R = water region        (apply refraction ripple + caustics here)
+ *   G = ice cubes           (0 = none; the grey value doubles as a per-cube phase seed)
+ *   B = shine-sweep allow   (a slow travelling specular band may catch here)
+ *   A = exclude / protect   (255 = PROTECTED: rim, surround, and the lady; effect *= 1 - A)
+ *
+ * CRITICAL (Iris): the mask must be uploaded with NO alpha premultiply and NO color
+ * conversion, otherwise premultiply zeroes the RGB data wherever A = 0 - which is
+ * exactly the water and ice we need to read. See loadMask().
+ *
+ * Everything is procedural time-based noise, so there is no visible loop seam.
+ * Reduced motion sets anim = 0 to freeze all motion to the locked still.
  */
 
 const VERT = `
@@ -24,11 +40,14 @@ void main() {
 const FRAG = `
 precision highp float;
 varying vec2 vUv;
-uniform sampler2D uTex;
+uniform sampler2D uTex;   // bath still (RGBA, transparent outside the oval)
+uniform sampler2D uMask;  // authored RGBA mask (R water, G ice+phase, B shine, A protect)
 uniform float uTime;
 uniform vec2 uCanvas;
 uniform vec2 uImage;
-uniform float uAnim;
+uniform float uAnim;      // 1 = animate, 0 = freeze (reduced motion)
+
+const float TAU = 6.28318530718;
 
 // object-fit: cover in UV space
 vec2 coverUv(vec2 uv) {
@@ -51,24 +70,56 @@ float noise(vec2 p) {
 void main() {
   vec2 uv = coverUv(vUv);
   vec2 cuv = clamp(uv, 0.0, 1.0);
-  vec3 base = texture2D(uTex, cuv).rgb;
 
-  // Water = bright and blue-dominant. Rim/surround/figure fail this mask.
-  float blueness = clamp((base.b - base.r) * 2.5, 0.0, 1.0);
-  float lum = dot(base, vec3(0.299, 0.587, 0.114));
-  float mask = blueness * smoothstep(0.15, 0.55, lum);
+  vec4 m = texture2D(uMask, cuv);
+  float water   = m.r;
+  float ice     = m.g;            // nonzero => a cube; value = per-cube phase seed
+  float shineOk = m.b;
+  float protect = m.a;            // 1 = protected (rim / surround / lady)
+  float freeAll = 1.0 - protect;  // effects only allowed where NOT protected
 
   float t = uTime * uAnim;
-  float n1 = noise(uv * 18.0 + vec2(t * 0.05, t * 0.03));
-  float n2 = noise(uv * 30.0 - vec2(t * 0.04, t * 0.06));
-  vec2 disp = (vec2(n1, n2) - 0.5) * 0.010 * mask;
+  float waterEff = water * freeAll;
 
-  vec3 col = texture2D(uTex, clamp(uv + disp, 0.0, 1.0)).rgb;
+  // --- 1. Two-octave refraction ripple on the water -----------------------
+  // A slow large swell plus a finer chop, offset as a small UV refraction.
+  float sw = noise(uv * 5.0  + vec2(t * 0.035, -t * 0.025));
+  float swb= noise(uv * 5.0  + vec2(17.0, 9.0) + vec2(-t * 0.028, t * 0.031));
+  float ch = noise(uv * 14.0 + vec2(-t * 0.09, t * 0.07));
+  float chb= noise(uv * 14.0 + vec2(4.0, 21.0) + vec2(t * 0.08, t * 0.10));
+  vec2 rippleDisp = (vec2(sw, swb) - 0.5) * 0.0045 + (vec2(ch, chb) - 0.5) * 0.0018;
+  rippleDisp *= waterEff;
 
-  float spec = pow(noise(uv * 42.0 + vec2(-t * 0.08, t * 0.05)), 6.0);
-  col += spec * mask * 0.35 * vec3(0.8, 0.95, 1.0);
+  // --- 2. Tiny per-cube ice bob (rigid, phase-offset by the G grey value) --
+  // Offset the SAMPLED uv a couple of pixels so the baked cube gently rises,
+  // settles and micro-tilts. Kept tiny so no hole is revealed behind it.
+  float phase = ice * TAU * 3.7;
+  float bob = sin(t * 0.55 + phase) * (1.8 / uImage.y);        // vertical rise/settle
+  float sway = sin(t * 0.42 + phase * 1.3) * (0.8 / uImage.x); // faint horizontal tilt
+  vec2 iceDisp = vec2(sway, -bob) * step(0.02, ice);
 
-  gl_FragColor = vec4(col, 1.0);
+  vec2 sampleUv = clamp(cuv + rippleDisp + iceDisp, 0.0, 1.0);
+  vec3 col = texture2D(uTex, sampleUv).rgb;
+  // Use the UNDISPLACED alpha so the oval rim stays perfectly crisp.
+  float alpha = texture2D(uTex, cuv).a;
+
+  // --- 3. Animated caustics on the water ----------------------------------
+  // Wavering light bands - the strongest "this is water" cue. Kept low contrast.
+  float c1 = noise(uv * 7.0  + vec2(t * 0.06, t * 0.045));
+  float c2 = noise(uv * 11.0 - vec2(t * 0.05, t * 0.075));
+  float caustic = pow(clamp(c1 * c2 + 0.15, 0.0, 1.0), 3.0);
+  col += caustic * waterEff * 0.06 * vec3(0.72, 0.9, 1.0) * uAnim;
+
+  // --- 4. One slow travelling specular shine sweep ------------------------
+  // A broad soft highlight band drifting across the shine-allow area.
+  float ang = t * 0.05;
+  vec2 dir = vec2(cos(ang), sin(ang));
+  float coord = dot(uv - 0.5, dir);
+  float center = (fract(t * 0.035) - 0.5) * 1.2;   // slow travel across the surface
+  float band = smoothstep(0.22, 0.0, abs(coord - center));
+  col += band * shineOk * freeAll * 0.10 * vec3(0.85, 0.95, 1.0) * uAnim;
+
+  gl_FragColor = vec4(col, alpha);
 }`;
 
 function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLShader {
@@ -81,17 +132,33 @@ function compile(gl: WebGLRenderingContext, type: number, src: string): WebGLSha
   return sh;
 }
 
+interface BathEntry {
+  tex: WebGLTexture;
+  mask: WebGLTexture | null;
+  w: number;
+  h: number;
+}
+
 export class WaterLayer {
   private gl: WebGLRenderingContext;
   private prog: WebGLProgram;
-  private textures = new Map<string, { tex: WebGLTexture; w: number; h: number }>();
+  private entries = new Map<string, BathEntry>();
   private current: string | null = null;
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private cw = 1;
   private ch = 1;
+  // A neutral 1x1 fully-protected mask so a bath with no mask still renders as
+  // the plain still (protect = 1 => every effect is zeroed).
+  private fallbackMask: WebGLTexture;
 
   constructor(canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext('webgl', { alpha: false, antialias: true });
+    // alpha + straight (non-premultiplied) so the transparent bath oval composites
+    // cleanly over the scroll-driven surround color behind the canvas.
+    const gl = canvas.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: false,
+      antialias: true,
+    });
     if (!gl) throw new Error('WebGL unavailable');
     this.gl = gl;
 
@@ -107,7 +174,6 @@ export class WaterLayer {
 
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    // two triangles covering clip space
     gl.bufferData(
       gl.ARRAY_BUFFER,
       new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
@@ -117,27 +183,73 @@ export class WaterLayer {
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    for (const u of ['uTex', 'uTime', 'uCanvas', 'uImage', 'uAnim']) {
+    for (const u of ['uTex', 'uMask', 'uTime', 'uCanvas', 'uImage', 'uAnim']) {
       this.loc[u] = gl.getUniformLocation(prog, u);
     }
-  }
 
-  loadTexture(name: string, bmp: ImageBitmap): void {
-    const gl = this.gl;
-    const tex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bmp);
+    // 1x1 protect=1 (A=255) mask => no effect, plain still.
+    this.fallbackMask = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.fallbackMask);
+    gl.texImage2D(
+      gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array([0, 0, 0, 255]),
+    );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    this.textures.set(name, { tex, w: bmp.width, h: bmp.height });
+  }
+
+  private makeTex(bmp: ImageBitmap, opts: { premultiply: boolean }): WebGLTexture {
+    const gl = this.gl;
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, opts.premultiply);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    // restore defaults
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    return tex;
+  }
+
+  /** Load a bath still. Transparent PNG expected (alpha outside the oval). */
+  loadTexture(name: string, bmp: ImageBitmap): void {
+    // The still is a normal image: premultiply is fine for the color channels.
+    const tex = this.makeTex(bmp, { premultiply: true });
+    const existing = this.entries.get(name);
+    this.entries.set(name, {
+      tex,
+      mask: existing?.mask ?? null,
+      w: bmp.width,
+      h: bmp.height,
+    });
     if (!this.current) this.current = name;
   }
 
+  /**
+   * Load the authored effects mask for a bath.
+   * MUST be a bitmap decoded with premultiplyAlpha:'none' + colorSpaceConversion:'none'
+   * (see main.ts). We upload with premultiply = FALSE so the RGB payload survives
+   * wherever A = 0 - the water and ice we need to animate (Iris caveat).
+   */
+  loadMask(name: string, bmp: ImageBitmap): void {
+    const tex = this.makeTex(bmp, { premultiply: false });
+    const existing = this.entries.get(name);
+    if (existing) {
+      existing.mask = tex;
+    } else {
+      this.entries.set(name, { tex: this.fallbackMask, mask: tex, w: bmp.width, h: bmp.height });
+    }
+  }
+
   setTexture(name: string): void {
-    if (this.textures.has(name)) this.current = name;
+    if (this.entries.has(name)) this.current = name;
   }
 
   resize(w: number, h: number): void {
@@ -152,14 +264,24 @@ export class WaterLayer {
   render(timeMs: number, anim: number): void {
     const gl = this.gl;
     if (!this.current) return;
-    const t = this.textures.get(this.current)!;
+    const e = this.entries.get(this.current)!;
+
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
     gl.useProgram(this.prog);
+
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    gl.bindTexture(gl.TEXTURE_2D, e.tex);
     gl.uniform1i(this.loc.uTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, e.mask ?? this.fallbackMask);
+    gl.uniform1i(this.loc.uMask, 1);
+
     gl.uniform1f(this.loc.uTime, timeMs / 1000);
     gl.uniform2f(this.loc.uCanvas, this.cw, this.ch);
-    gl.uniform2f(this.loc.uImage, t.w, t.h);
+    gl.uniform2f(this.loc.uImage, e.w, e.h);
     gl.uniform1f(this.loc.uAnim, anim);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
