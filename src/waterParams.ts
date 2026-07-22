@@ -41,12 +41,12 @@ export interface EffectParams {
 
 /** Opening empty bath - current baked pass-2 look. */
 export const OPENING_PARAMS: EffectParams = {
-  warpOn: true,
-  causticOn: true,
+  warpOn: false,
+  causticOn: false,
   shineOn: true,
   iceOn: true,
 
-  warpAmp: 0.018,
+  warpAmp: 0.057,
   warpSpeed: 1.3,
   warpScale: 3.2,
 
@@ -59,19 +59,40 @@ export const OPENING_PARAMS: EffectParams = {
   shineWidth: 0.34,
   shineSpeed: 1.0,
 
+  iceAmp: 2.0,
+  iceSpeed: 0.95,
+
+  master: 1.34,
+};
+
+/**
+ * Close bath (girl resting) - current baked pass-2 look (stronger). Defined
+ * explicitly (not spread from OPENING) so tuning the opening never disturbs it.
+ * Misha will tune the close separately once Iris fixes the close mask.
+ */
+export const CLOSE_PARAMS: EffectParams = {
+  warpOn: true,
+  causticOn: true,
+  shineOn: true,
+  iceOn: true,
+
+  warpAmp: 0.024,
+  warpSpeed: 1.3,
+  warpScale: 3.2,
+
+  causticOpacity: 0.513,
+  causticContrast: 2.0,
+  causticSpeed: 0.0,
+  causticScale: 1.0,
+
+  shineBrightness: 0.323,
+  shineWidth: 0.384,
+  shineSpeed: 1.0,
+
   iceAmp: 1.0,
   iceSpeed: 1.0,
 
   master: 1.0,
-};
-
-/** Close bath (girl resting) - current baked pass-2 look (stronger). */
-export const CLOSE_PARAMS: EffectParams = {
-  ...OPENING_PARAMS,
-  warpAmp: 0.024,
-  causticOpacity: 0.513,
-  shineBrightness: 0.323,
-  shineWidth: 0.384,
 };
 
 export function defaultParamsFor(name: string): EffectParams {
