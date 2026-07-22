@@ -59,6 +59,7 @@ const scrollhintEl = document.getElementById('scrollhint')!;
 const frames: (ImageBitmap | undefined)[] = [];
 const baths: Record<string, ImageBitmap> = {};
 let sideBath: ImageBitmap | null = null; // F2: side-view bath cutout (opening move)
+let skyBackdrop: ImageBitmap | null = null; // opaque sky behind the parked bath (F2 -> F3)
 let manifest: Manifest;
 let timeline: Timeline;
 let water: WaterLayer | null = null;
@@ -327,6 +328,11 @@ function tick(): void {
 
   // ---- 2D frame layer ----
   ctx.clearRect(0, 0, frameCanvas.width, frameCanvas.height);
+  // Sky backdrop (opening move): the BACK layer, drawn first so the parked bath
+  // and the crossfading fall frame composite over it.
+  if (skyBackdrop && (ins.skyOpacity ?? 0) > 0.001) {
+    drawCover(skyBackdrop, ins.skyOpacity);
+  }
   if (ins.frameIndex !== null) {
     const a = frames[ins.exactFrame ? ins.frameIndex : reduceIndex(ins.frameIndex)];
     if (a) drawCover(a, ins.frameIndexAlpha ?? 1);
@@ -389,16 +395,18 @@ async function init(): Promise<void> {
   resize();
   window.addEventListener('resize', resize);
 
-  const [openBath, closeBath, openMask, closeMask, f2] = await Promise.all([
+  const [openBath, closeBath, openMask, closeMask, f2, sky] = await Promise.all([
     fetchBitmap('/webgl/bath-open.png'),
     fetchBitmap('/webgl/bath-close.png'),
     fetchMaskBitmap('/webgl/bath-open-mask.png'),
     fetchMaskBitmap('/webgl/bath-close-mask.png'),
     fetchBitmap('/webgl/frame2-sidebath.png'),
+    fetchBitmap('/webgl/sky-backdrop.png'),
   ]);
   baths.open = openBath;
   baths.close = closeBath;
   sideBath = f2;
+  skyBackdrop = sky;
   if (water) {
     water.loadTexture('open', openBath);
     water.loadTexture('close', closeBath);

@@ -70,6 +70,10 @@ export interface RenderInstruction {
    *  canvas height; 0 = centered, positive = translated down). */
   sideBathOpacity?: number;
   sideBathOffsetY?: number;
+  /** opaque sky backdrop (grade-matched to the fall frame) shown behind the
+   *  parked bath during the opening move: 0 = off. Drawn as the BACK layer so
+   *  the falling-girl frame can crossfade in over it seamlessly. */
+  skyOpacity?: number;
   /** which webgl texture to show, or null to hide the gl layer. */
   webgl: 'open' | 'close' | null;
   webglOpacity: number;
@@ -288,18 +292,24 @@ export class Timeline {
       }
       case 'f2park': {
         // Bath (F2) slides straight DOWN from centre to its parked stop and
-        // HOLDS there. No fall content yet - it appears only once parked.
+        // HOLDS there. As it settles, the opaque SKY backdrop fades in behind
+        // it, so by the time the bath is parked we have a clean full sky with
+        // the parked bath at the bottom and NO girl yet.
         const drop = smoothstep(0, 1, t);
         out.sideBathOpacity = 1;
         out.sideBathOffsetY = drop * F2_PARK_OFFSET;
+        out.skyOpacity = smoothstep(0.35, 1, t); // sky fully present once parked
         out.panelShadow = 0; // transparent cutout on the surround: no rectangle
         break;
       }
       case 'f2f3': {
-        // Bath is now parked; the falling-girl-with-sky frame (F3) fades in
-        // behind it. The parked bath hands off to F3 (which contains its own
-        // water at the bottom) over the last stretch, so there is no pop into
-        // the play beat. Only F3 fades; nothing moves.
+        // Bath is parked and the sky is full. The falling-girl-with-sky frame
+        // (F3) now crossfades in OVER the sky-backdrop; because the backdrop is
+        // grade-matched to F3's sky, the girl just "appears" in the same sky.
+        // The parked bath stays at the bottom (covering F3's own bottom water
+        // so there is no doubled waterline) and hands off to F3 at the very end
+        // as F3 becomes the sole opaque layer.
+        out.skyOpacity = 1; // held full behind the crossfade
         out.frameIndex = phase.fall;
         out.exactFrame = true; // keep F3 exact even under reduced-motion snapping
         out.frameIndexAlpha = smoothstep(0, 0.6, t);
