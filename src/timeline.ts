@@ -80,6 +80,9 @@ export interface RenderInstruction {
   /** optional second frame for a 2D crossfade + its alpha. */
   frameB?: number;
   frameBAlpha?: number;
+  /** optional bottom-up reveal layer for the impact -> underwater handoff. */
+  bottomRevealFrame?: number;
+  bottomRevealProgress?: number;
   /** side-view bath cutout (F2) layer: opacity + vertical offset (fraction of
    *  canvas height; 0 = centered, positive = translated down). */
   sideBathOpacity?: number;
@@ -172,11 +175,17 @@ export class Timeline {
   private bounds: { start: number; end: number }[] = [];
   private calloutText: Record<string, string> = {};
   private colorStops: { g: number; lab: Lab }[] = [];
+  private readonly plungeStartFrame: number;
+  private readonly impactFrame: number;
+  private readonly underwaterFrame: number;
 
   constructor(m: Manifest) {
     const p1b = beat(m, 'p1b_side').startFrame ?? 0;
     const fallStart = beat(m, 'fall_descent').startFrame ?? 1;
+    this.plungeStartFrame = fallStart;
+    this.impactFrame = beat(m, 'fall_impact').endFrame ?? 73;
     const plungeEnd = beat(m, 'impact_underwater').endFrame ?? 105;
+    this.underwaterFrame = plungeEnd;
     const eyes = beat(m, 'face_eyes_open');
     const eyesStart = eyes.startFrame ?? 106;
     const eyesEnd = eyes.endFrame ?? 122;
@@ -293,7 +302,15 @@ export class Timeline {
         break;
       case 'play': {
         const n = Math.round(phase.from + (phase.to - phase.from) * t);
-        out.frameIndex = n;
+        if (phase.from === this.plungeStartFrame && phase.to === this.underwaterFrame && n >= this.impactFrame) {
+          const revealT = (n - this.impactFrame) / (this.underwaterFrame - this.impactFrame);
+          out.frameIndex = this.impactFrame;
+          out.exactFrame = true;
+          out.bottomRevealFrame = n;
+          out.bottomRevealProgress = smoothstep(0, 1, revealT);
+        } else {
+          out.frameIndex = n;
+        }
         break;
       }
       case 'frame': {
