@@ -38,6 +38,25 @@
         border-radius: 12px;
         display: block;
       }
+      .canvas-stack {
+        position: relative;
+        width: min(78vh, calc(100% - 48px));
+        aspect-ratio: 3 / 2;
+      }
+      .canvas-stack #gl-canvas,
+      #paint-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border-radius: 12px;
+        display: block;
+      }
+      #paint-canvas {
+        display: none;
+        cursor: crosshair;
+        touch-action: none;
+      }
       #stage .hint {
         position: absolute;
         left: 16px;
@@ -113,19 +132,43 @@
         resize: vertical;
         white-space: pre;
       }
-      .btnrow { display: flex; gap: 8px; margin: 8px 0 4px; }
+      .btnrow { display: flex; gap: 8px; margin: 8px 0 4px; flex-wrap: wrap; }
       .err { color: #ff8080; font-size: 12px; padding: 8px 0; }
+
+      /* Mode toggle + paint panel */
+      .modebar { display: flex; gap: 6px; margin-bottom: 12px; }
+      .mode-btn { flex: 1; text-align: center; }
+      .mode-btn.active { background: var(--accent); color: #062028; border-color: var(--accent); font-weight: 600; }
+      .tiny { font-size: 10.5px; color: #7f97a6; margin: 6px 0 0; line-height: 1.4; }
+      .tiny code { color: #bfe9f2; background: #0d1720; padding: 1px 4px; border-radius: 4px; }
+      .chanrow { display: flex; flex-direction: column; gap: 6px; }
+      .chan { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #cddee8; cursor: pointer; }
+      .chan input { accent-color: var(--accent); }
+      .chan::before { content: ''; width: 11px; height: 11px; border-radius: 3px; display: inline-block; margin-left: 2px; }
+      .chan-protect::before { background: #de4040; }
+      .chan-water::before { background: #3a84e0; }
+      .chan-shine::before { background: #e8d24a; }
+      .chan-ice::before { background: #46c878; }
+      #visrow { margin-top: 8px; }
     </style>
   </head>
   <body>
     <div id="stage">
-      <canvas id="gl-canvas"></canvas>
+      <div class="canvas-stack">
+        <canvas id="gl-canvas"></canvas>
+        <canvas id="paint-canvas"></canvas>
+      </div>
       <div class="hint">Water FX Lab &middot; standalone tuning tool (not the scroll site)</div>
     </div>
 
     <div id="controls">
       <h1>Water FX Lab</h1>
       <p class="sub">Live-tunes the same shader used by the site (water.ts). Values map 1:1.</p>
+
+      <div class="modebar">
+        <button id="mode-effects" class="mode-btn active">Effects</button>
+        <button id="mode-paint" class="mode-btn">Paint mask</button>
+      </div>
 
       <div class="topbar">
         <div>
@@ -145,14 +188,79 @@
         </div>
       </div>
 
-      <div id="groups"></div>
+      <div id="effects-panel">
+        <div id="groups"></div>
 
-      <div class="group">
-        <div class="group-head"><span class="title">Export</span></div>
-        <div class="btnrow">
-          <button id="copy" class="primary">Copy settings JSON</button>
+        <div class="group">
+          <div class="group-head"><span class="title">Export</span></div>
+          <div class="btnrow">
+            <button id="copy" class="primary">Copy settings JSON</button>
+          </div>
+          <textarea id="out" readonly spellcheck="false"></textarea>
         </div>
-        <textarea id="out" readonly spellcheck="false"></textarea>
+      </div>
+
+      <div id="paint-panel" hidden>
+        <div class="group">
+          <div class="group-head"><span class="title">Channel to paint</span></div>
+          <div class="chanrow">
+            <label class="chan chan-protect"><input type="radio" name="chan" value="protect" checked /> Protect (A)</label>
+            <label class="chan chan-water"><input type="radio" name="chan" value="water" /> Water (R)</label>
+            <label class="chan chan-shine"><input type="radio" name="chan" value="shine" /> Shine (B)</label>
+            <label class="chan chan-ice"><input type="radio" name="chan" value="ice" /> Ice (G)</label>
+          </div>
+          <p class="tiny">Left-drag paints, right-drag erases. Each Ice stroke = one cube (random phase seed).</p>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><span class="title">Brush</span></div>
+          <div class="row">
+            <div class="rlabel"><span class="name">Size (px)</span><span class="val" id="brush-val">90</span></div>
+            <input type="range" id="brush-size" min="5" max="200" step="1" value="90" />
+          </div>
+          <div class="row">
+            <div class="rlabel"><span class="name">Hardness</span><span class="val" id="hard-val">0.50</span></div>
+            <input type="range" id="brush-hard" min="0" max="1" step="0.01" value="0.5" />
+          </div>
+          <label class="switch"><input type="checkbox" id="erase" /> Erase mode (or right-drag)</label>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><span class="title">View</span></div>
+          <label class="switch"><input type="checkbox" id="solo" /> Solo active channel</label>
+          <div class="chanrow" id="visrow">
+            <label class="switch"><input type="checkbox" data-vis="protect" checked /> Protect</label>
+            <label class="switch"><input type="checkbox" data-vis="water" checked /> Water</label>
+            <label class="switch"><input type="checkbox" data-vis="shine" checked /> Shine</label>
+            <label class="switch"><input type="checkbox" data-vis="ice" checked /> Ice</label>
+          </div>
+          <div class="btnrow">
+            <button id="peek">Peek shader (hold)</button>
+          </div>
+          <p class="tiny">Peek hides the paint overlay so you can see the live water gate through the mask you painted.</p>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><span class="title">Edit</span></div>
+          <div class="btnrow">
+            <button id="undo">Undo</button>
+            <button id="clear-ch">Clear channel</button>
+            <button id="invert-ch">Invert channel</button>
+          </div>
+          <div class="btnrow">
+            <button id="seed">Seed defaults</button>
+            <button id="load-existing">Load existing mask</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><span class="title">Export mask</span></div>
+          <div class="btnrow">
+            <button id="dl-mask" class="primary">Download mask PNG</button>
+            <button id="dl-debug">Download debug PNGs</button>
+          </div>
+          <p class="tiny" id="dl-note">Downloads <code>bath-&lt;bath&gt;-mask.png</code>. Drop it into <code>public/webgl/</code> to promote it to the live site.</p>
+        </div>
       </div>
 
       <div id="err" class="err" hidden></div>

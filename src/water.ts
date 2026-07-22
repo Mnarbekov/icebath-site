@@ -300,6 +300,77 @@ export class WaterLayer {
     if (this.entries.has(name)) this.current = name;
   }
 
+  /**
+   * Live-upload a hand-painted mask (raw straight-alpha RGBA bytes, top-down,
+   * length = w*h*4) as the effects mask for a bath. Used by the mask painter so
+   * the shader preview gates immediately as Misha paints.
+   *
+   * NOTE: UNPACK_FLIP_Y_WEBGL has NO effect on texImage2D from an ArrayBufferView
+   * (it only applies to DOM/ImageBitmap sources), but the ImageBitmap masks ARE
+   * uploaded with FLIP_Y = 1. So to land in the SAME orientation we flip the rows
+   * here manually. Premultiply stays OFF so RGB survives where A = 0 (the water /
+   * ice we animate) - the whole mask contract.
+   */
+  loadMaskFromPixels(name: string, w: number, h: number, pixels: Uint8Array): void {
+    const gl = this.gl;
+    const row = w * 4;
+    const flipped = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      flipped.set(pixels.subarray(y * row, y * row + row), (h - 1 - y) * row);
+    }
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const e = this.entries.get(name);
+    if (e) {
+      if (e.mask && e.mask !== this.fallbackMask) gl.deleteTexture(e.mask);
+      e.mask = tex;
+      e.w = w;
+      e.h = h;
+    } else {
+      this.entries.set(name, { tex: this.fallbackMask, mask: tex, w, h });
+    }
+  }
+
+  /**
+   * Read the current mask texture back to straight-alpha RGBA bytes (top-down,
+   * length = w*h*4). Used by the mask painter's "Load existing mask" so Misha can
+   * edit Iris's version. This is the only LOSSLESS way to read the mask: drawing
+   * it to a 2D canvas would premultiply and wipe RGB where A = 0. We attach the
+   * mask texture to a framebuffer and readPixels (which returns rows bottom-up,
+   * so we flip back to top-down).
+   */
+  readMaskPixels(name: string): { pixels: Uint8Array; w: number; h: number } | null {
+    const gl = this.gl;
+    const e = this.entries.get(name);
+    if (!e || !e.mask) return null;
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, e.mask, 0);
+    let result: { pixels: Uint8Array; w: number; h: number } | null = null;
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+      const w = e.w;
+      const h = e.h;
+      const bottomUp = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bottomUp);
+      const row = w * 4;
+      const topDown = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        topDown.set(bottomUp.subarray(y * row, y * row + row), (h - 1 - y) * row);
+      }
+      result = { pixels: topDown, w, h };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    return result;
+  }
+
   /** Get the current effect params for a bath (defaults if never set). */
   getParams(name: string): EffectParams {
     return this.paramsByBath.get(name) ?? defaultParamsFor(name);

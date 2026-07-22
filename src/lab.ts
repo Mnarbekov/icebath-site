@@ -12,8 +12,10 @@
 
 import { WaterLayer } from './water';
 import { type EffectParams, defaultParamsFor } from './waterParams';
+import { MaskPainter, type BathId, type ChannelId } from './maskPainter';
 
 const canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
+const paintCanvas = document.getElementById('paint-canvas') as HTMLCanvasElement;
 const groupsEl = document.getElementById('groups')!;
 const outEl = document.getElementById('out') as HTMLTextAreaElement;
 const bathSel = document.getElementById('bath') as HTMLSelectElement;
@@ -21,6 +23,12 @@ const playBtn = document.getElementById('play') as HTMLButtonElement;
 const resetBtn = document.getElementById('reset') as HTMLButtonElement;
 const copyBtn = document.getElementById('copy') as HTMLButtonElement;
 const errEl = document.getElementById('err')!;
+
+// Mode + paint UI
+const modeEffectsBtn = document.getElementById('mode-effects') as HTMLButtonElement;
+const modePaintBtn = document.getElementById('mode-paint') as HTMLButtonElement;
+const effectsPanel = document.getElementById('effects-panel')!;
+const paintPanel = document.getElementById('paint-panel')!;
 
 // ---- Slider layout ---------------------------------------------------------
 // Ranges are deliberately wide (off -> strong) so nothing is off-limits.
@@ -84,6 +92,8 @@ function fmt(v: number, step: number): string {
 
 // ---- State -----------------------------------------------------------------
 let water: WaterLayer;
+let painter: MaskPainter;
+let paintMode = false;
 let bath = 'open';
 const state: Record<string, EffectParams> = {
   open: defaultParamsFor('open'),
@@ -216,7 +226,14 @@ async function init(): Promise<void> {
   water.setParams('open', state.open);
   water.setParams('close', state.close);
 
+  painter = new MaskPainter(paintCanvas, {
+    water,
+    stills: { open: openBath, close: closeBath },
+    getBath: () => bath as BathId,
+  });
+
   buildControls();
+  wirePaintUI();
   refreshJson();
   resize();
   window.addEventListener('resize', resize);
@@ -226,6 +243,7 @@ async function init(): Promise<void> {
     bath = bathSel.value;
     water.setTexture(bath);
     syncWidgets();
+    painter.setBath(bath as BathId);
   });
   playBtn.addEventListener('click', () => {
     animate = !animate;
@@ -254,6 +272,80 @@ async function init(): Promise<void> {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+}
+
+// ---- Paint-mode wiring -----------------------------------------------------
+function setMode(paint: boolean): void {
+  paintMode = paint;
+  effectsPanel.hidden = paint;
+  paintPanel.hidden = !paint;
+  modeEffectsBtn.classList.toggle('active', !paint);
+  modePaintBtn.classList.toggle('active', paint);
+  painter.setActive(paint);
+}
+
+function wirePaintUI(): void {
+  modeEffectsBtn.addEventListener('click', () => setMode(false));
+  modePaintBtn.addEventListener('click', () => setMode(true));
+
+  document.querySelectorAll<HTMLInputElement>('input[name="chan"]').forEach((r) => {
+    r.addEventListener('change', () => {
+      if (r.checked) painter.setChannel(r.value as ChannelId);
+    });
+  });
+
+  const brushSize = document.getElementById('brush-size') as HTMLInputElement;
+  const brushVal = document.getElementById('brush-val')!;
+  brushSize.addEventListener('input', () => {
+    brushVal.textContent = brushSize.value;
+    painter.setBrushSize(parseInt(brushSize.value, 10));
+  });
+
+  const brushHard = document.getElementById('brush-hard') as HTMLInputElement;
+  const hardVal = document.getElementById('hard-val')!;
+  brushHard.addEventListener('input', () => {
+    hardVal.textContent = parseFloat(brushHard.value).toFixed(2);
+    painter.setHardness(parseFloat(brushHard.value));
+  });
+
+  (document.getElementById('erase') as HTMLInputElement).addEventListener('change', (e) => {
+    painter.setErase((e.target as HTMLInputElement).checked);
+  });
+  (document.getElementById('solo') as HTMLInputElement).addEventListener('change', (e) => {
+    painter.setSolo((e.target as HTMLInputElement).checked);
+  });
+  document.querySelectorAll<HTMLInputElement>('input[data-vis]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      painter.setChannelVisible(cb.dataset.vis as ChannelId, cb.checked);
+    });
+  });
+
+  document.getElementById('undo')!.addEventListener('click', () => painter.undo());
+  document.getElementById('clear-ch')!.addEventListener('click', () => painter.clearChannel());
+  document.getElementById('invert-ch')!.addEventListener('click', () => painter.invertChannel());
+  document.getElementById('seed')!.addEventListener('click', () => painter.seedDefaults());
+  const loadNote = document.getElementById('dl-note')!;
+  document.getElementById('load-existing')!.addEventListener('click', () => {
+    const ok = painter.loadExisting();
+    if (!ok) loadNote.textContent = 'Could not read existing mask (WebGL readback unavailable).';
+  });
+
+  // Peek: hold to hide the paint overlay and reveal the live gated shader.
+  const peek = document.getElementById('peek') as HTMLButtonElement;
+  const show = () => (paintCanvas.style.display = paintMode ? 'block' : 'none');
+  const hide = () => (paintCanvas.style.display = 'none');
+  peek.addEventListener('pointerdown', hide);
+  peek.addEventListener('pointerup', show);
+  peek.addEventListener('pointerleave', show);
+
+  document.getElementById('dl-mask')!.addEventListener('click', () => {
+    const name = painter.downloadMask();
+    loadNote.innerHTML = `Downloaded <code>${name}</code>. Drop it into <code>public/webgl/</code> to promote it to the live site.`;
+  });
+  document.getElementById('dl-debug')!.addEventListener('click', () => {
+    const names = painter.downloadDebug();
+    loadNote.textContent = 'Downloaded debug PNGs: ' + names.join(', ');
+  });
 }
 
 // Cheap resize guard so DPR / layout changes stay crisp without a ResizeObserver.
