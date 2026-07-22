@@ -149,7 +149,7 @@ let autoActive = false;
 let autoRAF = 0;
 let autoLast = 0;
 let atEnd = false;
-const AUTO_DURATION_S = 78; // slow, meditative full-story playthrough
+const AUTO_DURATION_S = 26; // ~3x quicker than the original meditative 78s pace
 
 function maxScroll(): number {
   return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);

@@ -202,7 +202,7 @@ body {
   transform: translate(-50%, 0);
   pointer-events: none;
   color: rgba(11, 46, 89, 0.66);
-  font-size: clamp(1.1rem, 3vw, 1.9rem);
+  font-size: clamp(3.3rem, 9vw, 5.7rem);
   font-weight: 300;
   letter-spacing: 0.22em;
   text-transform: uppercase;
