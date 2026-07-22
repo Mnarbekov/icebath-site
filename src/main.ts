@@ -146,6 +146,13 @@ function tick(): void {
   // ---- Surround color (arch doc section 9) ----
   stickyEl.style.backgroundColor = timeline.surroundColor(g);
 
+  // ---- Panel drop-shadow: present for the full-bleed photographic frames,
+  //      faded to zero for the transparent-bath WebGL bookends so the oval
+  //      floats on the surround with no rectangle hint. Driven off the same
+  //      crossfade value so it fades smoothly with the beat transitions. ----
+  const shadow = 1 - ins.webglOpacity;
+  panelEl.style.boxShadow = `0 8px 40px rgba(0, 0, 0, ${(0.28 * shadow).toFixed(3)})`;
+
   // ---- 2D frame layer ----
   ctx.clearRect(0, 0, frameCanvas.width, frameCanvas.height);
   if (ins.frameIndex !== null) {

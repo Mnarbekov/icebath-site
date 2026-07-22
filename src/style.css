@@ -51,7 +51,9 @@ body {
   width: min(70vw, 105vh); /* 105vh = 0.70 * 100vh * 1.5 */
   aspect-ratio: 3 / 2;
   border-radius: 12px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.28);
+  /* box-shadow is driven per-frame from JS: full for photographic frames,
+     zero for the transparent-bath bookends. Start at 0 (we open on a bookend). */
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0);
 }
 
 @media (max-width: 768px) {
