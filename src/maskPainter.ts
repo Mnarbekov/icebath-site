@@ -2,16 +2,17 @@
  * Mask Painter (simplified, one-brush) - hand-fix the packed RGBA bath mask that
  * water.ts consumes, by painting a SINGLE red "protect / dry" layer.
  *
- * WORKFLOW: the whole oval interior starts WATER-ACTIVE (effect runs everywhere
- * inside the bath). Only the surround + rim (outside the oval) is protected by
- * default. Misha simply paints red over the parts where the girl is ABOVE the
- * water (face, head, dry limbs breaking the surface). That is the entire tool.
+ * WORKFLOW: the DETECTED WATER region starts water-active (effect runs over the
+ * actual water only, detected by colour - see detectWater). The stone rim/lip and
+ * the surround are protected by default, so the effect never bleeds onto the grey
+ * stone. Misha simply paints red over the parts where the girl is ABOVE the water
+ * (face, head, dry limbs breaking the surface). That is the entire tool.
  *
- * We keep ONE 8-bit "paint" buffer in native 1536 x 1024 space plus an interior
- * flag derived from the still's own alpha (the transparent PNG's oval). The four
- * shader channels are DERIVED automatically at upload/export time:
- *   A (protect) = outside-oval  OR  painted-red
- *   R (water)   = inside-oval AND not painted   (= 255 - paint, inside only)
+ * We keep ONE 8-bit "paint" buffer in native 1536 x 1024 space plus a detected
+ * "water" base (teal colour + rim-distance fill). The four shader channels are
+ * DERIVED automatically at upload/export time:
+ *   A (protect) = not-water (rim + surround)  OR  painted-red
+ *   R (water)   = water AND not painted   (= 255 - paint, water region only)
  *   B (shine)   = same as R (mirrored)
  *   G (ice)     = 0 (empty; the still's baked cubes read fine without a bob)
  *
@@ -33,9 +34,20 @@ const STILL_ALPHA = 0.45; // traced still visibility
 const SURROUND_TINT = 0.22; // faint red over the always-protected surround
 const PAINT_TINT = 0.55; // stronger red for hand-painted protect
 
+// Water detection (identical to the one-off close-mask fix). The default effect
+// region is the ACTUAL water - detected by colour - not the whole oval, so the
+// stone rim/lip never gets the water effect. Water reads as teal/cyan (blue over
+// red, decent saturation); the grey stone rim fails the test. A distance term
+// fills interior holes (submerged limbs, ice, swimsuit) past the rim band so
+// those still count as water while the rim stays excluded.
+const WATER_SAT_MIN = 0.3;
+const WATER_BBIAS_MIN = 0.2;
+const WATER_RIM_WIDTH = 100; // px band from the oval edge treated as rim
+const WATER_ALPHA_MIN = 128;
+
 interface BathState {
-  paint: Uint8Array; // hand-painted protect coverage, inside the oval
-  interior: Uint8Array; // 255 = inside the oval (from still alpha)
+  paint: Uint8Array; // hand-painted protect coverage, over the water
+  water: Uint8Array; // 255 = detected water region (default effect area)
   stillRGBA: Uint8ClampedArray | null;
   ready: boolean;
   undo: Uint8Array[];
@@ -177,10 +189,10 @@ export class MaskPainter {
     const s = this.state();
     const out = new Uint8Array(MASK_W * MASK_H * 4);
     for (let i = 0; i < MASK_W * MASK_H; i++) {
-      const inside = s.interior[i] > 0;
+      const isWater = s.water[i] > 0;
       const pnt = s.paint[i];
-      const water = inside ? 255 - pnt : 0; // interior minus painted
-      const protect = inside ? pnt : 255; // surround always protected
+      const water = isWater ? 255 - pnt : 0; // detected water minus painted protect
+      const protect = isWater ? pnt : 255; // rim + surround always protected
       out[i * 4] = water; // R water
       out[i * 4 + 1] = 0; // G ice (empty)
       out[i * 4 + 2] = water; // B shine mirrors water
@@ -199,13 +211,69 @@ export class MaskPainter {
     let s = this.states.get(bath);
     if (!s) {
       const stillRGBA = this.readStill(bath);
-      const interior = new Uint8Array(MASK_W * MASK_H);
-      for (let i = 0; i < interior.length; i++) {
-        interior[i] = stillRGBA && stillRGBA[i * 4 + 3] > 128 ? 255 : 0;
-      }
-      s = { paint: new Uint8Array(MASK_W * MASK_H), interior, stillRGBA, ready: true, undo: [] };
+      const water = this.detectWater(stillRGBA);
+      s = { paint: new Uint8Array(MASK_W * MASK_H), water, stillRGBA, ready: true, undo: [] };
       this.states.set(bath, s);
     }
+  }
+
+  /** Detect the actual water region by colour + a rim-distance fill.
+   * Water reads teal (blue over red, saturated); the grey stone rim fails. The
+   * distance term re-includes deep interior holes (submerged limbs, ice cubes,
+   * swimsuit) so the whole pool counts as water while the rim stays out. */
+  private detectWater(data: Uint8ClampedArray | null): Uint8Array {
+    const N = MASK_W * MASK_H;
+    const water = new Uint8Array(N);
+    if (!data) {
+      water.fill(255); // no still pixels available: fall back to full coverage
+      return water;
+    }
+    const interior = new Uint8Array(N);
+    const teal = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      const r = data[i * 4];
+      const g = data[i * 4 + 1];
+      const b = data[i * 4 + 2];
+      const a = data[i * 4 + 3];
+      if (a < WATER_ALPHA_MIN) continue;
+      interior[i] = 1;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const sat = max ? (max - min) / max : 0;
+      const bbias = (b - r) / 255;
+      if (sat >= WATER_SAT_MIN && bbias >= WATER_BBIAS_MIN) teal[i] = 1;
+    }
+    // Two-pass chamfer distance from the exterior (interior === 0).
+    const INF = 1e9;
+    const dist = new Float64Array(N);
+    for (let i = 0; i < N; i++) dist[i] = interior[i] ? INF : 0;
+    for (let y = 0; y < MASK_H; y++) {
+      for (let x = 0; x < MASK_W; x++) {
+        const i = y * MASK_W + x;
+        if (dist[i] === 0) continue;
+        let d = dist[i];
+        if (x > 0) d = Math.min(d, dist[i - 1] + 1);
+        if (y > 0) d = Math.min(d, dist[i - MASK_W] + 1);
+        if (x > 0 && y > 0) d = Math.min(d, dist[i - MASK_W - 1] + 1.414);
+        if (x < MASK_W - 1 && y > 0) d = Math.min(d, dist[i - MASK_W + 1] + 1.414);
+        dist[i] = d;
+      }
+    }
+    for (let y = MASK_H - 1; y >= 0; y--) {
+      for (let x = MASK_W - 1; x >= 0; x--) {
+        const i = y * MASK_W + x;
+        let d = dist[i];
+        if (x < MASK_W - 1) d = Math.min(d, dist[i + 1] + 1);
+        if (y < MASK_H - 1) d = Math.min(d, dist[i + MASK_W] + 1);
+        if (x < MASK_W - 1 && y < MASK_H - 1) d = Math.min(d, dist[i + MASK_W + 1] + 1.414);
+        if (x > 0 && y < MASK_H - 1) d = Math.min(d, dist[i + MASK_W - 1] + 1.414);
+        dist[i] = d;
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      if (interior[i] && (teal[i] || dist[i] >= WATER_RIM_WIDTH)) water[i] = 1;
+    }
+    return water;
   }
 
   private readStill(bath: BathId): Uint8ClampedArray | null {
@@ -348,8 +416,8 @@ export class MaskPainter {
             b = still[i * 4 + 2] * sa + b * (1 - sa);
           }
         }
-        // Faint red over the always-protected surround (outside the oval).
-        if (s.interior[i] === 0) {
+        // Faint red over the default-protected region (stone rim + surround).
+        if (s.water[i] === 0) {
           r = PROTECT_COLOR[0] * SURROUND_TINT + r * (1 - SURROUND_TINT);
           g = PROTECT_COLOR[1] * SURROUND_TINT + g * (1 - SURROUND_TINT);
           b = PROTECT_COLOR[2] * SURROUND_TINT + b * (1 - SURROUND_TINT);
