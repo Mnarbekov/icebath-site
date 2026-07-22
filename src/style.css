@@ -210,6 +210,22 @@ body {
   text-transform: uppercase;
   white-space: nowrap;
   will-change: transform, opacity;
+  /* Entrance: drop in from above the viewport on load. Uses `both` fill so the
+     element starts hidden/raised before the first paint (no flash). main.ts sets
+     `animation:none` on animationend so the scroll-up/fade transform then takes
+     over. Deliberately NOT gated by reduced-motion - Misha wants this to play. */
+  animation: jumpin-drop 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes jumpin-drop {
+  from {
+    transform: translate(-50%, -140%);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
 }
 
 /* 3) Down-arrow + "scroll" hint, bottom-right; fades out once scrolling. */

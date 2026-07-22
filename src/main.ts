@@ -373,6 +373,9 @@ async function init(): Promise<void> {
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(positionJumpin); // reflow once the thin webfont swaps in
   }
+  // Once the entrance drop finishes, hand transform/opacity control back to the
+  // scroll handler (the filled animation would otherwise keep overriding it).
+  jumpinEl.addEventListener('animationend', () => { jumpinEl.style.animation = 'none'; }, { once: true });
   wireAffordances();
 
   requestAnimationFrame(tick); // start rendering (opening water is live now)
