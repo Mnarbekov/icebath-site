@@ -1,20 +1,22 @@
 /**
- * Mask Painter - a reusable, hand-painting tool for the packed RGBA bath masks
- * consumed by water.ts. Lives inside the Water FX Lab as a second mode.
+ * Mask Painter (simplified, one-brush) - hand-fix the packed RGBA bath mask that
+ * water.ts consumes, by painting a SINGLE red "protect / dry" layer.
  *
- * THE MASK CONTRACT (must stay identical to water.ts):
- *   R = water        (apply ripple / caustics here)
- *   G = ice          (0 = none; the grey value is the per-cube phase seed)
- *   B = shine-allow  (a travelling specular sweep may catch here)
- *   A = protect      (255 = PROTECTED, no effect anywhere; effect *= 1 - A)
- * The exported PNG is straight-alpha (NOT premultiplied), pixel-aligned to the
- * still at native 1536 x 1024, and round-trips: dropping it back as the site
- * mask renders identically.
+ * WORKFLOW: the whole oval interior starts WATER-ACTIVE (effect runs everywhere
+ * inside the bath). Only the surround + rim (outside the oval) is protected by
+ * default. Misha simply paints red over the parts where the girl is ABOVE the
+ * water (face, head, dry limbs breaking the surface). That is the entire tool.
  *
- * We keep four independent 8-bit coverage buffers (one per channel) in native
- * image space. This side-steps every canvas premultiply pitfall: we compose
- * them into a straight-alpha RGBA buffer only at the moment we upload to the
- * shader (loadMaskFromPixels) or export (png.ts) - never through a 2D canvas.
+ * We keep ONE 8-bit "paint" buffer in native 1536 x 1024 space plus an interior
+ * flag derived from the still's own alpha (the transparent PNG's oval). The four
+ * shader channels are DERIVED automatically at upload/export time:
+ *   A (protect) = outside-oval  OR  painted-red
+ *   R (water)   = inside-oval AND not painted   (= 255 - paint, inside only)
+ *   B (shine)   = same as R (mirrored)
+ *   G (ice)     = 0 (empty; the still's baked cubes read fine without a bob)
+ *
+ * The packed mask is straight-alpha (NOT premultiplied) so R/B survive where
+ * A = 0 - the water we animate. Export goes through png.ts, never a 2D canvas.
  */
 
 import type { WaterLayer } from './water';
@@ -24,32 +26,19 @@ export const MASK_W = 1536;
 export const MASK_H = 1024;
 
 export type BathId = 'open' | 'close';
-export type ChannelId = 'protect' | 'water' | 'shine' | 'ice';
 
-const CHANNELS: ChannelId[] = ['protect', 'water', 'shine', 'ice'];
-
-// Distinct translucent overlay colours so coverage is legible while tracing.
-const OVERLAY: Record<ChannelId, [number, number, number]> = {
-  protect: [222, 64, 64], // red
-  water: [58, 132, 224], // blue
-  shine: [232, 210, 74], // yellow
-  ice: [70, 200, 120], // green
-};
-const OVERLAY_ALPHA = 0.5; // at full coverage
+const PROTECT_COLOR: [number, number, number] = [222, 64, 64]; // red overlay
 const SURROUND: [number, number, number] = [201, 216, 226]; // #c9d8e2
-const STILL_ALPHA = 0.45; // traced still visibility under the overlays
+const STILL_ALPHA = 0.45; // traced still visibility
+const SURROUND_TINT = 0.22; // faint red over the always-protected surround
+const PAINT_TINT = 0.55; // stronger red for hand-painted protect
 
-interface ChannelSet {
-  protect: Uint8Array;
-  water: Uint8Array;
-  shine: Uint8Array;
-  ice: Uint8Array;
-}
 interface BathState {
-  ch: ChannelSet;
-  stillRGBA: Uint8ClampedArray | null; // native still pixels (for tracing + interior)
-  seeded: boolean;
-  undo: { channel: ChannelId; buf: Uint8Array }[];
+  paint: Uint8Array; // hand-painted protect coverage, inside the oval
+  interior: Uint8Array; // 255 = inside the oval (from still alpha)
+  stillRGBA: Uint8ClampedArray | null;
+  ready: boolean;
+  undo: Uint8Array[];
 }
 
 interface PainterDeps {
@@ -58,20 +47,10 @@ interface PainterDeps {
   getBath: () => BathId;
 }
 
-function newChannelSet(): ChannelSet {
-  return {
-    protect: new Uint8Array(MASK_W * MASK_H),
-    water: new Uint8Array(MASK_W * MASK_H),
-    shine: new Uint8Array(MASK_W * MASK_H),
-    ice: new Uint8Array(MASK_W * MASK_H),
-  };
-}
-
 export class MaskPainter {
   private deps: PainterDeps;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  // Native-resolution compositing surface (drawn scaled to the display canvas).
   private compose: HTMLCanvasElement;
   private composeCtx: CanvasRenderingContext2D;
   private composeData: ImageData;
@@ -79,19 +58,14 @@ export class MaskPainter {
   private states = new Map<BathId, BathState>();
   private active = false;
 
-  // Painting state
-  private activeChannel: ChannelId = 'protect';
   private brushSize = 90; // diameter in native px
-  private hardness = 0.5; // 0 = soft, 1 = hard edge
-  private erasing = false; // Erase toggle (right-drag also erases)
-  private solo = false; // show only the active channel overlay
-  private visible: Record<ChannelId, boolean> = { protect: true, water: true, shine: true, ice: true };
+  private hardness = 0.5;
+  private erasing = false;
 
   private painting = false;
   private strokeButtonErase = false;
   private lastX = 0;
   private lastY = 0;
-  private iceStrokeVal = 255;
   private cursorX = -1;
   private cursorY = -1;
 
@@ -111,7 +85,7 @@ export class MaskPainter {
     this.bindPointer();
   }
 
-  // ---- Public API (driven by lab.ts) --------------------------------------
+  // ---- Public API ---------------------------------------------------------
 
   setActive(on: boolean): void {
     this.active = on;
@@ -120,6 +94,7 @@ export class MaskPainter {
       this.ensureBath(this.deps.getBath());
       this.recomposeAll();
       this.draw();
+      this.uploadPreview();
     }
   }
 
@@ -128,11 +103,9 @@ export class MaskPainter {
     this.ensureBath(this.deps.getBath());
     this.recomposeAll();
     this.draw();
+    this.uploadPreview();
   }
 
-  setChannel(ch: ChannelId): void {
-    this.activeChannel = ch;
-  }
   setBrushSize(px: number): void {
     this.brushSize = px;
     this.draw();
@@ -143,99 +116,25 @@ export class MaskPainter {
   setErase(on: boolean): void {
     this.erasing = on;
   }
-  setSolo(on: boolean): void {
-    this.solo = on;
-    this.recomposeAll();
-    this.draw();
-  }
-  setChannelVisible(ch: ChannelId, on: boolean): void {
-    this.visible[ch] = on;
-    this.recomposeAll();
-    this.draw();
-  }
-
-  clearChannel(): void {
-    const s = this.state();
-    this.pushUndo();
-    s.ch[this.activeChannel].fill(0);
-    this.recomposeAll();
-    this.draw();
-    this.uploadPreview();
-  }
-
-  invertChannel(): void {
-    const s = this.state();
-    this.pushUndo();
-    const buf = s.ch[this.activeChannel];
-    for (let i = 0; i < buf.length; i++) buf[i] = 255 - buf[i];
-    this.recomposeAll();
-    this.draw();
-    this.uploadPreview();
-  }
 
   undo(): void {
     const s = this.state();
     const last = s.undo.pop();
     if (!last) return;
-    s.ch[last.channel].set(last.buf);
+    s.paint.set(last);
     this.recomposeAll();
     this.draw();
     this.uploadPreview();
   }
 
-  /** Seed the sensible defaults from the still's own alpha (oval interior). */
-  seedDefaults(): void {
+  /** Reset the painted layer -> default full-water bath (surround protected). */
+  reset(): void {
     const s = this.state();
-    this.pushUndoAll();
-    const still = s.stillRGBA;
-    const { protect, water, shine, ice } = s.ch;
-    ice.fill(0);
-    for (let i = 0; i < MASK_W * MASK_H; i++) {
-      const inside = still ? still[i * 4 + 3] > 128 : false;
-      water[i] = inside ? 255 : 0;
-      shine[i] = inside ? 255 : 0;
-      protect[i] = inside ? 0 : 255; // protect the surround (rim tuned by hand)
-    }
-    s.seeded = true;
+    this.pushUndo();
+    s.paint.fill(0);
     this.recomposeAll();
     this.draw();
     this.uploadPreview();
-  }
-
-  /** Import the existing on-disk mask (Iris's version) into the four channels. */
-  loadExisting(): boolean {
-    const bath = this.deps.getBath();
-    const read = this.deps.water.readMaskPixels(bath);
-    if (!read) return false;
-    const s = this.state();
-    this.pushUndoAll();
-    const { protect, water, shine, ice } = s.ch;
-    const px = read.pixels;
-    for (let i = 0; i < MASK_W * MASK_H; i++) {
-      water[i] = px[i * 4];
-      ice[i] = px[i * 4 + 1];
-      shine[i] = px[i * 4 + 2];
-      protect[i] = px[i * 4 + 3];
-    }
-    s.seeded = true;
-    this.recomposeAll();
-    this.draw();
-    this.uploadPreview();
-    return true;
-  }
-
-  /** Pack the four channels into a straight-alpha RGBA buffer (top-down). */
-  private packMask(): Uint8Array {
-    const s = this.state();
-    const { protect, water, shine, ice } = s.ch;
-    const out = new Uint8Array(MASK_W * MASK_H * 4);
-    for (let i = 0; i < MASK_W * MASK_H; i++) {
-      out[i * 4] = water[i];
-      out[i * 4 + 1] = ice[i];
-      out[i * 4 + 2] = shine[i];
-      out[i * 4 + 3] = protect[i];
-    }
-    return out;
   }
 
   downloadMask(): string {
@@ -248,28 +147,46 @@ export class MaskPainter {
 
   downloadDebug(): string[] {
     const bath = this.deps.getBath();
-    const s = this.state();
+    const packed = this.packMask();
     const names: string[] = [];
-    const map: Record<ChannelId, string> = {
-      water: 'water',
-      ice: 'ice',
-      shine: 'shine',
-      protect: 'protect',
-    };
-    for (const ch of CHANNELS) {
-      const buf = s.ch[ch];
+    const chans: { idx: number; suffix: string }[] = [
+      { idx: 0, suffix: 'water' },
+      { idx: 2, suffix: 'shine' },
+      { idx: 3, suffix: 'protect' },
+    ];
+    for (const c of chans) {
       const rgba = new Uint8Array(MASK_W * MASK_H * 4);
-      for (let i = 0; i < buf.length; i++) {
-        rgba[i * 4] = buf[i];
-        rgba[i * 4 + 1] = buf[i];
-        rgba[i * 4 + 2] = buf[i];
+      for (let i = 0; i < MASK_W * MASK_H; i++) {
+        const v = packed[i * 4 + c.idx];
+        rgba[i * 4] = v;
+        rgba[i * 4 + 1] = v;
+        rgba[i * 4 + 2] = v;
         rgba[i * 4 + 3] = 255;
       }
-      const name = `bath-${bath}-${map[ch]}.png`;
+      const name = `bath-${bath}-${c.suffix}.png`;
       triggerDownload(encodeRGBAtoPNG(MASK_W, MASK_H, rgba), name);
       names.push(name);
     }
     return names;
+  }
+
+  // ---- Channel derivation -------------------------------------------------
+
+  /** Derive the packed straight-alpha RGBA mask from the single paint layer. */
+  private packMask(): Uint8Array {
+    const s = this.state();
+    const out = new Uint8Array(MASK_W * MASK_H * 4);
+    for (let i = 0; i < MASK_W * MASK_H; i++) {
+      const inside = s.interior[i] > 0;
+      const pnt = s.paint[i];
+      const water = inside ? 255 - pnt : 0; // interior minus painted
+      const protect = inside ? pnt : 255; // surround always protected
+      out[i * 4] = water; // R water
+      out[i * 4 + 1] = 0; // G ice (empty)
+      out[i * 4 + 2] = water; // B shine mirrors water
+      out[i * 4 + 3] = protect; // A protect
+    }
+    return out;
   }
 
   // ---- State bootstrap ----------------------------------------------------
@@ -281,39 +198,13 @@ export class MaskPainter {
   private ensureBath(bath: BathId): void {
     let s = this.states.get(bath);
     if (!s) {
-      s = { ch: newChannelSet(), stillRGBA: null, seeded: false, undo: [] };
-      s.stillRGBA = this.readStill(bath);
-      this.states.set(bath, s);
-    }
-    // First time we open a bath, start from Iris's existing mask so Misha edits
-    // rather than starts blank (falls back to computed defaults if unreadable).
-    if (!s.seeded) {
-      const read = this.deps.water.readMaskPixels(bath);
-      if (read) {
-        const { protect, water, shine, ice } = s.ch;
-        const px = read.pixels;
-        for (let i = 0; i < MASK_W * MASK_H; i++) {
-          water[i] = px[i * 4];
-          ice[i] = px[i * 4 + 1];
-          shine[i] = px[i * 4 + 2];
-          protect[i] = px[i * 4 + 3];
-        }
-      } else {
-        this.seedDefaultsInto(s);
+      const stillRGBA = this.readStill(bath);
+      const interior = new Uint8Array(MASK_W * MASK_H);
+      for (let i = 0; i < interior.length; i++) {
+        interior[i] = stillRGBA && stillRGBA[i * 4 + 3] > 128 ? 255 : 0;
       }
-      s.seeded = true;
-    }
-  }
-
-  private seedDefaultsInto(s: BathState): void {
-    const still = s.stillRGBA;
-    const { protect, water, shine, ice } = s.ch;
-    ice.fill(0);
-    for (let i = 0; i < MASK_W * MASK_H; i++) {
-      const inside = still ? still[i * 4 + 3] > 128 : false;
-      water[i] = inside ? 255 : 0;
-      shine[i] = inside ? 255 : 0;
-      protect[i] = inside ? 0 : 255;
+      s = { paint: new Uint8Array(MASK_W * MASK_H), interior, stillRGBA, ready: true, undo: [] };
+      this.states.set(bath, s);
     }
   }
 
@@ -334,16 +225,8 @@ export class MaskPainter {
 
   private pushUndo(): void {
     const s = this.state();
-    s.undo.push({ channel: this.activeChannel, buf: s.ch[this.activeChannel].slice() });
-    if (s.undo.length > 12) s.undo.shift();
-  }
-  private pushUndoAll(): void {
-    // For bulk ops we snapshot each channel so a single undo restores all four.
-    const s = this.state();
-    for (const ch of CHANNELS) {
-      s.undo.push({ channel: ch, buf: s.ch[ch].slice() });
-    }
-    while (s.undo.length > 12) s.undo.shift();
+    s.undo.push(s.paint.slice());
+    if (s.undo.length > 16) s.undo.shift();
   }
 
   // ---- Pointer + brush ----------------------------------------------------
@@ -356,7 +239,6 @@ export class MaskPainter {
       c.setPointerCapture(e.pointerId);
       this.painting = true;
       this.strokeButtonErase = e.button === 2;
-      this.iceStrokeVal = 96 + Math.floor(Math.random() * 160); // 96..255 per stroke
       this.pushUndo();
       const p = this.toNative(e);
       this.lastX = p.x;
@@ -379,7 +261,7 @@ export class MaskPainter {
       } catch {
         /* ignore */
       }
-      this.uploadPreview(); // gate the shader preview on release
+      this.uploadPreview();
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
@@ -398,7 +280,6 @@ export class MaskPainter {
     };
   }
 
-  /** Draw dabs along the segment so fast drags leave no gaps. */
   private strokeTo(x: number, y: number): void {
     const dx = x - this.lastX;
     const dy = y - this.lastY;
@@ -412,14 +293,12 @@ export class MaskPainter {
     this.lastY = y;
   }
 
-  /** Rasterize one soft brush dab into the active channel buffer. */
+  /** Rasterize one soft brush dab into the paint layer. */
   private stamp(cx: number, cy: number): void {
     const s = this.state();
-    const buf = s.ch[this.activeChannel];
+    const buf = s.paint;
     const radius = this.brushSize / 2;
     const erase = this.erasing || this.strokeButtonErase;
-    const isIce = this.activeChannel === 'ice';
-    const val = isIce ? this.iceStrokeVal : 255;
 
     const x0 = Math.max(0, Math.floor(cx - radius));
     const x1 = Math.min(MASK_W - 1, Math.ceil(cx + radius));
@@ -431,14 +310,13 @@ export class MaskPainter {
       for (let x = x0; x <= x1; x++) {
         const d = Math.hypot(x - cx, y - cy) / radius;
         if (d > 1) continue;
-        // 1 inside the hard plateau, feathering to 0 at the rim.
         const cov = 1 - smoothstep(hard, 1, d);
         if (cov <= 0) continue;
         const i = y * MASK_W + x;
         if (erase) {
           buf[i] = Math.round(buf[i] * (1 - cov));
         } else {
-          buf[i] = Math.max(buf[i], Math.round(cov * val));
+          buf[i] = Math.max(buf[i], Math.round(cov * 255));
         }
       }
     }
@@ -452,17 +330,10 @@ export class MaskPainter {
     this.recomposeRegion(0, 0, MASK_W, MASK_H);
   }
 
-  /** Recompute the traced-still + coloured-overlay preview inside a region. */
   private recomposeRegion(rx: number, ry: number, rw: number, rh: number): void {
     const s = this.state();
     const still = s.stillRGBA;
     const data = this.composeData.data;
-    const chans: { buf: Uint8Array; col: [number, number, number] }[] = [];
-    for (const ch of CHANNELS) {
-      if (this.solo ? ch === this.activeChannel : this.visible[ch]) {
-        chans.push({ buf: s.ch[ch], col: OVERLAY[ch] });
-      }
-    }
     for (let y = ry; y < ry + rh; y++) {
       for (let x = rx; x < rx + rw; x++) {
         const i = y * MASK_W + x;
@@ -477,13 +348,18 @@ export class MaskPainter {
             b = still[i * 4 + 2] * sa + b * (1 - sa);
           }
         }
-        for (let k = 0; k < chans.length; k++) {
-          const cov = (chans[k].buf[i] / 255) * OVERLAY_ALPHA;
-          if (cov <= 0) continue;
-          const col = chans[k].col;
-          r = col[0] * cov + r * (1 - cov);
-          g = col[1] * cov + g * (1 - cov);
-          b = col[2] * cov + b * (1 - cov);
+        // Faint red over the always-protected surround (outside the oval).
+        if (s.interior[i] === 0) {
+          r = PROTECT_COLOR[0] * SURROUND_TINT + r * (1 - SURROUND_TINT);
+          g = PROTECT_COLOR[1] * SURROUND_TINT + g * (1 - SURROUND_TINT);
+          b = PROTECT_COLOR[2] * SURROUND_TINT + b * (1 - SURROUND_TINT);
+        }
+        // Hand-painted protect (stronger red).
+        const cov = (s.paint[i] / 255) * PAINT_TINT;
+        if (cov > 0) {
+          r = PROTECT_COLOR[0] * cov + r * (1 - cov);
+          g = PROTECT_COLOR[1] * cov + g * (1 - cov);
+          b = PROTECT_COLOR[2] * cov + b * (1 - cov);
         }
         const o = i * 4;
         data[o] = r;
@@ -499,7 +375,6 @@ export class MaskPainter {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, MASK_W, MASK_H);
     ctx.drawImage(this.compose, 0, 0);
-    // Brush-size cursor ring (native px).
     if (this.cursorX >= 0 && this.active) {
       ctx.save();
       ctx.lineWidth = 2;

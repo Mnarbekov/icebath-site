@@ -12,7 +12,7 @@
 
 import { WaterLayer } from './water';
 import { type EffectParams, defaultParamsFor } from './waterParams';
-import { MaskPainter, type BathId, type ChannelId } from './maskPainter';
+import { MaskPainter, type BathId } from './maskPainter';
 
 const canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
 const paintCanvas = document.getElementById('paint-canvas') as HTMLCanvasElement;
@@ -250,6 +250,10 @@ async function init(): Promise<void> {
     playBtn.textContent = animate ? 'Freeze' : 'Play';
   });
   resetBtn.addEventListener('click', () => {
+    if (paintMode) {
+      painter.reset();
+      return;
+    }
     state[bath] = defaultParamsFor(bath);
     apply();
     syncWidgets();
@@ -288,12 +292,6 @@ function wirePaintUI(): void {
   modeEffectsBtn.addEventListener('click', () => setMode(false));
   modePaintBtn.addEventListener('click', () => setMode(true));
 
-  document.querySelectorAll<HTMLInputElement>('input[name="chan"]').forEach((r) => {
-    r.addEventListener('change', () => {
-      if (r.checked) painter.setChannel(r.value as ChannelId);
-    });
-  });
-
   const brushSize = document.getElementById('brush-size') as HTMLInputElement;
   const brushVal = document.getElementById('brush-val')!;
   brushSize.addEventListener('input', () => {
@@ -311,24 +309,9 @@ function wirePaintUI(): void {
   (document.getElementById('erase') as HTMLInputElement).addEventListener('change', (e) => {
     painter.setErase((e.target as HTMLInputElement).checked);
   });
-  (document.getElementById('solo') as HTMLInputElement).addEventListener('change', (e) => {
-    painter.setSolo((e.target as HTMLInputElement).checked);
-  });
-  document.querySelectorAll<HTMLInputElement>('input[data-vis]').forEach((cb) => {
-    cb.addEventListener('change', () => {
-      painter.setChannelVisible(cb.dataset.vis as ChannelId, cb.checked);
-    });
-  });
 
   document.getElementById('undo')!.addEventListener('click', () => painter.undo());
-  document.getElementById('clear-ch')!.addEventListener('click', () => painter.clearChannel());
-  document.getElementById('invert-ch')!.addEventListener('click', () => painter.invertChannel());
-  document.getElementById('seed')!.addEventListener('click', () => painter.seedDefaults());
   const loadNote = document.getElementById('dl-note')!;
-  document.getElementById('load-existing')!.addEventListener('click', () => {
-    const ok = painter.loadExisting();
-    if (!ok) loadNote.textContent = 'Could not read existing mask (WebGL readback unavailable).';
-  });
 
   // Peek: hold to hide the paint overlay and reveal the live gated shader.
   const peek = document.getElementById('peek') as HTMLButtonElement;
