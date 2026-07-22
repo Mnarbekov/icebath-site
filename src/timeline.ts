@@ -40,14 +40,15 @@ type Phase =
   | { kind: 'play'; from: number; to: number; weight: number }
   | { kind: 'frame'; frame: number; callout?: string; weight: number }
   | { kind: 'xfade'; from: State; to: State; weight: number }
-  // Opening choreography (Misha's directed rotate-then-drop move, arch doc 8.2):
+  // Opening choreography (Misha's directed rotate-while-dropping move, arch doc 8.2):
   //  f1turn: crossfade the live top-down bath (F1) out while the turning
   //          (aerial-oblique ~55 deg) bath cutout fades in, centered - the
-  //          camera pitching from overhead toward oblique.
+  //          camera pitching from overhead toward oblique. The cutout is already
+  //          drifting down so the move never stops before the side view.
   //  turnf2: crossfade the turning bath to the side-on bath (F2), still centered
-  //          at the same scale so the bath keeps rotating in place.
-  //  f2park: F2 slides straight DOWN to a fixed resting stop and HOLDS there
-  //          (rim + water surface parked near the panel bottom).
+  //          at the same scale while finishing the downward travel.
+  //  f2park: F2 HOLDS at the fixed resting stop while the sky settles in behind
+  //          it (rim + water surface parked near the panel bottom).
   //  f2f3: with the bath parked, the falling-girl-with-sky frame (F3) fades in;
   //        the parked bath hands off to F3 (which has its own water) at the end.
   | { kind: 'f1turn'; weight: number }
@@ -63,8 +64,11 @@ type Phase =
  *  height fractions map straight to panel fractions):
  *    fall-frame waterline  = 0.899 of panel height
  *    side-bath water centre = 0.539 of its image height
- *    offset = 0.899 - 0.539 = 0.360 */
-export const F2_PARK_OFFSET = 0.36;
+ *    initial offset = 0.899 - 0.539 = 0.360
+ *  Rendered self-check showed a remaining visual gap, so the parked stop is lower. */
+export const F2_PARK_OFFSET = 0.42;
+const TURN_DROP_START_SHARE = 0.44;
+const SKY_HOLD_FRAC = 0.28;
 
 export interface RenderInstruction {
   /** frame index to draw on the 2D canvas, or null. */
@@ -81,8 +85,9 @@ export interface RenderInstruction {
   sideBathOpacity?: number;
   sideBathOffsetY?: number;
   /** turning (aerial-oblique) bath cutout opacity, drawn centered at the same
-   *  scale as F1/F2 so the opening reads as the bath rotating in place. */
+   *  scale as F1/F2, with a matching downward drift during the opening move. */
   turnOpacity?: number;
+  turnOffsetY?: number;
   /** opaque sky backdrop (grade-matched to the fall frame) shown behind the
    *  parked bath during the opening move: 0 = off. Drawn as the BACK layer so
    *  the falling-girl frame can crossfade in over it seamlessly. */
@@ -297,32 +302,34 @@ export class Timeline {
       case 'f1turn': {
         // Live top-down bath (F1, webgl on the top canvas) crossfades OUT while
         // the turning (oblique) bath cutout fades IN on the 2D layer beneath,
-        // centered at the same scale: the camera pitching from overhead.
+        // the camera pitching from overhead while already drifting down.
         const k = smoothstep(0, 1, t);
+        const drop = k * F2_PARK_OFFSET * TURN_DROP_START_SHARE;
         out.webgl = 'open';
         out.webglOpacity = 1 - k;
         out.turnOpacity = k;
+        out.turnOffsetY = drop;
         out.panelShadow = 0; // transparent cutouts on the surround: no rectangle
         break;
       }
       case 'turnf2': {
-        // Turning (oblique) bath crossfades to the side-on bath (F2), still
-        // centered at the same scale so the rotation continues in place.
+        // Turning (oblique) bath crossfades to the side-on bath (F2) while both
+        // layers continue down to the parked stop.
         const k = smoothstep(0, 1, t);
+        const drop = F2_PARK_OFFSET * (TURN_DROP_START_SHARE + (1 - TURN_DROP_START_SHARE) * k);
         out.turnOpacity = 1 - k;
+        out.turnOffsetY = drop;
         out.sideBathOpacity = k;
-        out.sideBathOffsetY = 0;
+        out.sideBathOffsetY = drop;
         out.panelShadow = 0;
         break;
       }
       case 'f2park': {
-        // Bath (F2) slides straight DOWN from centre to its parked stop and
-        // HOLDS there. As it settles, the opaque SKY backdrop fades in behind
-        // it, so by the time the bath is parked we have a clean full sky with
-        // the parked bath at the bottom and NO girl yet.
-        const drop = smoothstep(0, 1, t);
+        // Bath (F2) has already reached the parked stop. This beat now holds the
+        // bath steady while the opaque SKY backdrop fades in behind it, so by the
+        // end we have a clean full sky with the parked bath and NO girl yet.
         out.sideBathOpacity = 1;
-        out.sideBathOffsetY = drop * F2_PARK_OFFSET;
+        out.sideBathOffsetY = F2_PARK_OFFSET;
         out.skyOpacity = smoothstep(0.35, 1, t); // sky fully present once parked
         out.panelShadow = 0; // transparent cutout on the surround: no rectangle
         break;
@@ -337,7 +344,7 @@ export class Timeline {
         out.skyOpacity = 1; // held full behind the crossfade
         out.frameIndex = phase.fall;
         out.exactFrame = true; // keep F3 exact even under reduced-motion snapping
-        out.frameIndexAlpha = smoothstep(0, 0.6, t);
+        out.frameIndexAlpha = smoothstep(SKY_HOLD_FRAC, 0.72, t);
         out.sideBathOpacity = 1 - smoothstep(0.7, 1, t); // seamless handoff to F3
         out.sideBathOffsetY = F2_PARK_OFFSET; // held at the stop
         out.panelShadow = out.frameIndexAlpha;

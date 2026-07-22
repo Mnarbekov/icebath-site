@@ -245,6 +245,17 @@ function positionJumpin(): void {
   positionAboveOval(stillnessEl);
 }
 
+function playTitleEntrance(el: HTMLElement): void {
+  positionAboveOval(el);
+  el.style.animation = 'none';
+  el.style.opacity = '';
+  el.style.transform = '';
+  el.classList.remove('jumpin-enter');
+  void el.offsetWidth;
+  el.style.animation = '';
+  el.classList.add('jumpin-enter');
+}
+
 /** Per-frame overlay update from the latest scroll progress. */
 function updateOverlays(progress: number): void {
   // "Jump In": scrolls up with the content and fades within the first 10%.
@@ -259,8 +270,8 @@ function updateOverlays(progress: number): void {
   const stillOpacity = clamp((progress - STILL_FADE_START) / (STILL_TRIGGER - STILL_FADE_START), 0, 1);
   if (progress >= STILL_TRIGGER && !stillnessArmed) {
     stillnessArmed = true;
-    positionAboveOval(stillnessEl);
-    stillnessEl.classList.add('jumpin-enter'); // reveal + drop-in (once)
+    stillnessSettled = false;
+    playTitleEntrance(stillnessEl); // same reveal + drop-in as Jump In
   }
   if (stillnessSettled) {
     stillnessEl.style.opacity = stillOpacity.toFixed(3);
@@ -344,10 +355,10 @@ function tick(): void {
   }
 
   // ---- Turning (oblique) bath cutout: the mid-rotation between the top-down
-  //      live bath (F1) and the side-on bath (F2). Drawn centered at the same
-  //      scale so the opening reads as the bath rotating in place. ----
+  //      live bath (F1) and the side-on bath (F2). It shares the same vertical
+  //      drift as F2 so the turn and descent read as one continuous motion. ----
   if (turningBath && (ins.turnOpacity ?? 0) > 0.001) {
-    drawCover(turningBath, ins.turnOpacity);
+    drawCover(turningBath, ins.turnOpacity, ins.turnOffsetY ?? 0);
   }
 
   // ---- F2 side-bath cutout (opening move): drawn ON TOP of the 2D frame so
@@ -447,8 +458,7 @@ async function init(): Promise<void> {
   // computed (and the thin webfont has resolved so its height is correct), so it
   // never paints at the wrong spot first. Fallback timer in case fonts.ready hangs.
   const playJumpinEntrance = () => {
-    positionJumpin();
-    jumpinEl.classList.add('jumpin-enter');
+    playTitleEntrance(jumpinEl);
   };
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(playJumpinEntrance);
