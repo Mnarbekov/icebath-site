@@ -3,6 +3,19 @@ import Lenis from 'lenis';
 import { Timeline, type Manifest } from './timeline';
 import { WaterLayer } from './water';
 
+// Every refresh/load starts at the TOP on the opening bath - never wherever the
+// user left off. Set manual scroll restoration as early as possible (before the
+// browser restores the saved position) and force the top on load AND on pageshow
+// (covers bfcache back/forward restores). scrollProgress is derived from scroll
+// position, so resetting to 0 also resets the cinematic to the opening state.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+function forceTop(): void {
+  window.scrollTo(0, 0);
+}
+forceTop();
+window.addEventListener('load', forceTop);
+window.addEventListener('pageshow', forceTop);
+
 /**
  * Into the Ice - full scroll cinematic orchestrator.
  *
@@ -403,6 +416,10 @@ async function init(): Promise<void> {
     requestAnimationFrame(raf);
   }
   window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  // Force the opening state after Lenis is wired (Lenis reads the current scroll
+  // on start; pin it to the top so the scene shows frame 1 / the opening bath).
+  forceTop();
+  if (lenis) lenis.scrollTo(0, { immediate: true });
   updateScrollProgress();
 
   positionJumpin();
