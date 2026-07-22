@@ -46,6 +46,7 @@ uniform float uTime;
 uniform vec2 uCanvas;
 uniform vec2 uImage;
 uniform float uAnim;      // 1 = animate, 0 = freeze (reduced motion)
+uniform float uClose;     // 0 = opening bath, 1 = close bath (girl) - drives per-bath gain
 
 const float TAU = 6.28318530718;
 
@@ -85,8 +86,8 @@ float fbm(vec2 p) {
 // and no parallel wave fronts can form.
 vec2 evolveDomain(vec2 uv, float tt) {
   vec2 p = uv - 0.5;
-  p = rot(tt * 0.10) * p;
-  p *= (1.0 + 0.05 * sin(tt * 0.09));
+  p = rot(tt * 0.13) * p;
+  p *= (1.0 + 0.05 * sin(tt * 0.117));
   return p * 3.2 + 0.5;
 }
 
@@ -104,6 +105,15 @@ void main() {
   float t = uTime * uAnim;
   float waterEff = water * freeAll;
 
+  // --- Pass-2 per-bath effect levels (Iris arch.md 10.7) -------------------
+  // The close bath (girl) needs a stronger treatment because the protected
+  // figure shrinks the visible water area, so it reads far weaker at equal gain.
+  // mix(opening, close, uClose).
+  float warpAmp   = mix(0.018, 0.024, uClose);   // organic swirl displacement amplitude
+  float causticOp = mix(0.410, 0.513, uClose);   // caustic opacity (opening x2.0, close x2.5)
+  float shineB    = mix(0.190, 0.323, uClose);   // shine peak brightness (close x1.7)
+  float shineW    = mix(0.340, 0.384, uClose);   // shine band half-width (close x1.2)
+
   // --- Organic domain-warped water field (shared by warp + caustics) -------
   // Two-level domain warp of an in-place-evolving domain = curling, cloud-like
   // motion with NO linear fronts and no tiling bands (replaces the old
@@ -115,7 +125,7 @@ void main() {
   // --- 1. Organic warp displacement (subtle liquid underlayer only) --------
   // Reuse the swirling warp field (wv) as a divergence-free-looking vector so we
   // add no extra noise cost. Tiny amplitude so it never bends ice or the rim.
-  vec2 warpDisp = (wv - 0.5) * 0.0075 * waterEff;
+  vec2 warpDisp = (wv - 0.5) * warpAmp * waterEff;
 
   // --- 2. Per-cube ice bob (rigid, phase-offset by the G grey value) -------
   // Offset the SAMPLED uv a few pixels so the baked cube visibly rises, settles
@@ -134,7 +144,7 @@ void main() {
   // The curling light Misha likes. Fed by the same swirling warp field so it
   // reads as coherent moving light, not sparkle. Strengthened contrast/opacity.
   float caustic = pow(clamp(fbm(warpUV) * 1.18 + 0.02, 0.0, 1.0), 2.0);
-  col += caustic * waterEff * 0.205 * vec3(0.72, 0.9, 1.0) * uAnim;
+  col += caustic * waterEff * causticOp * vec3(0.72, 0.9, 1.0) * uAnim;
 
   // --- 4. Travelling specular shine sweep (SECONDARY accent) --------------
   // One broad, feathered highlight band drifting slowly across the shine-allow
@@ -143,8 +153,8 @@ void main() {
   vec2 dir = vec2(cos(ang), sin(ang));
   float coord = dot(uv - 0.5, dir);
   float center = (fract(t * 0.085) - 0.5) * 1.2;   // travels across the surface
-  float band = smoothstep(0.32, 0.0, abs(coord - center));
-  col += band * shineOk * freeAll * 0.19 * vec3(0.85, 0.95, 1.0) * uAnim;
+  float band = smoothstep(shineW, 0.0, abs(coord - center));
+  col += band * shineOk * freeAll * shineB * vec3(0.85, 0.95, 1.0) * uAnim;
 
   gl_FragColor = vec4(col, alpha);
 }`;
@@ -210,7 +220,7 @@ export class WaterLayer {
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    for (const u of ['uTex', 'uMask', 'uTime', 'uCanvas', 'uImage', 'uAnim']) {
+    for (const u of ['uTex', 'uMask', 'uTime', 'uCanvas', 'uImage', 'uAnim', 'uClose']) {
       this.loc[u] = gl.getUniformLocation(prog, u);
     }
 
@@ -310,6 +320,7 @@ export class WaterLayer {
     gl.uniform2f(this.loc.uCanvas, this.cw, this.ch);
     gl.uniform2f(this.loc.uImage, e.w, e.h);
     gl.uniform1f(this.loc.uAnim, anim);
+    gl.uniform1f(this.loc.uClose, this.current === 'close' ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 }
