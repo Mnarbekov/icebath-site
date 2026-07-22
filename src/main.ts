@@ -370,8 +370,22 @@ async function init(): Promise<void> {
   updateScrollProgress();
 
   positionJumpin();
+  document.body.classList.add('ui-ready'); // reveal button/hint/loader in place
+
+  // Reveal THEN animate Jump In: add the enter class only once the position is
+  // computed (and the thin webfont has resolved so its height is correct), so it
+  // never paints at the wrong spot first. Fallback timer in case fonts.ready hangs.
+  const playJumpinEntrance = () => {
+    positionJumpin();
+    jumpinEl.classList.add('jumpin-enter');
+  };
   if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(positionJumpin); // reflow once the thin webfont swaps in
+    document.fonts.ready.then(playJumpinEntrance);
+    setTimeout(() => {
+      if (!jumpinEl.classList.contains('jumpin-enter')) playJumpinEntrance();
+    }, 1500);
+  } else {
+    playJumpinEntrance();
   }
   // Once the entrance drop finishes, hand transform/opacity control back to the
   // scroll handler (the filled animation would otherwise keep overriding it).

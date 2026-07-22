@@ -18,6 +18,18 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@100;200;300&display=swap"
       rel="stylesheet"
     />
+    <!-- Critical CSS: hide the fixed overlays + loader BEFORE the JS-imported
+         stylesheet loads, so they never flash unstyled at top-left on first
+         paint. JS adds `ui-ready` (button/hint/loader) and `jumpin-enter`
+         (reveal-then-drop) once positions are computed. -->
+    <style>
+      #autoscroll,
+      #jumpin,
+      #scrollhint,
+      #loading {
+        visibility: hidden;
+      }
+    </style>
   </head>
   <body>
     <!-- Pinned scene: the whole cinematic scrubs while this tall section scrolls.

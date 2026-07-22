@@ -210,11 +210,26 @@ body {
   text-transform: uppercase;
   white-space: nowrap;
   will-change: transform, opacity;
-  /* Entrance: drop in from above the viewport on load. Uses `both` fill so the
-     element starts hidden/raised before the first paint (no flash). main.ts sets
-     `animation:none` on animationend so the scroll-up/fade transform then takes
-     over. Deliberately NOT gated by reduced-motion - Misha wants this to play. */
+  /* Starts hidden (also enforced by critical CSS in index.html) so it never
+     flashes at top-left before JS positions it. main.ts adds `.jumpin-enter`
+     once fonts + position are ready: reveal, then play the drop-in. */
+  visibility: hidden;
+}
+
+/* Entrance: reveal then drop in from above the viewport. `both` fill holds the
+   raised/hidden `from` state before it starts (no flash); main.ts sets inline
+   `animation:none` on animationend so the scroll-up/fade transform takes over.
+   Deliberately NOT gated by reduced-motion - Misha wants this to play. */
+#jumpin.jumpin-enter {
+  visibility: visible;
   animation: jumpin-drop 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Overlays start hidden (critical CSS) and are revealed by JS once positioned. */
+body.ui-ready #autoscroll,
+body.ui-ready #scrollhint,
+body.ui-ready #loading {
+  visibility: visible;
 }
 
 @keyframes jumpin-drop {
