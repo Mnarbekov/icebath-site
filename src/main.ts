@@ -115,6 +115,8 @@ interface SignalDot {
 class NerveLayer {
   private maskCanvas = document.createElement('canvas');
   private maskCtx = this.maskCanvas.getContext('2d', { willReadFrequently: true })!;
+  private signalCanvas = document.createElement('canvas');
+  private signalCtx = this.signalCanvas.getContext('2d')!;
   private pixels!: Uint8ClampedArray;
   private points: { x: number; y: number }[] = [];
   private dots: SignalDot[] = [];
@@ -128,7 +130,16 @@ class NerveLayer {
     this.maskCanvas.width = this.w;
     this.maskCanvas.height = this.h;
     this.maskCtx.drawImage(mask, 0, 0);
-    this.pixels = this.maskCtx.getImageData(0, 0, this.w, this.h).data;
+    const imageData = this.maskCtx.getImageData(0, 0, this.w, this.h);
+    this.pixels = new Uint8ClampedArray(imageData.data);
+    for (let i = 0; i < imageData.data.length; i += 4) {
+      const lum = Math.max(imageData.data[i], imageData.data[i + 1], imageData.data[i + 2]);
+      imageData.data[i] = 255;
+      imageData.data[i + 1] = 255;
+      imageData.data[i + 2] = 255;
+      imageData.data[i + 3] = lum;
+    }
+    this.maskCtx.putImageData(imageData, 0, 0);
 
     for (let y = 0; y < this.h; y += 3) {
       for (let x = 0; x < this.w; x += 3) {
@@ -146,7 +157,7 @@ class NerveLayer {
     const ix = Math.max(0, Math.min(this.w - 1, Math.round(x)));
     const iy = Math.max(0, Math.min(this.h - 1, Math.round(y)));
     const p = (iy * this.w + ix) * 4;
-    return Math.max(this.pixels[p], this.pixels[p + 1], this.pixels[p + 2], this.pixels[p + 3]);
+    return Math.max(this.pixels[p], this.pixels[p + 1], this.pixels[p + 2]);
   }
 
   private randomPoint(): { x: number; y: number } {
@@ -199,6 +210,11 @@ class NerveLayer {
     this.lastMs = now;
     ctx2d.clearRect(0, 0, canvas.width, canvas.height);
     if (opacity <= 0.001) return;
+    if (this.signalCanvas.width !== canvas.width || this.signalCanvas.height !== canvas.height) {
+      this.signalCanvas.width = canvas.width;
+      this.signalCanvas.height = canvas.height;
+    }
+    this.signalCtx.clearRect(0, 0, this.signalCanvas.width, this.signalCanvas.height);
 
     const fit = this.fit(canvas);
     ctx2d.save();
@@ -236,20 +252,27 @@ class NerveLayer {
           this.dots[i] = dot;
         }
       }
-      const twinkle = 0.72 + 0.28 * Math.sin(timeMs * 0.006 + dot.phase * Math.PI * 2);
+      const maskLum = this.brightness(dot.x, dot.y) / 255;
+      if (maskLum <= 0.01) continue;
+      const twinkle = (0.72 + 0.28 * Math.sin(timeMs * 0.006 + dot.phase * Math.PI * 2)) * maskLum;
       const x = fit.dx + dot.x * fit.scale;
       const y = fit.dy + dot.y * fit.scale;
       const core = dot.core * fit.scale;
       const glow = dot.glow * fit.scale;
-      const g = ctx2d.createRadialGradient(x, y, core * 0.2, x, y, glow);
+      const g = this.signalCtx.createRadialGradient(x, y, core * 0.2, x, y, glow);
       g.addColorStop(0, `rgba(236, 255, 255, ${0.95 * twinkle})`);
       g.addColorStop(0.22, `rgba(41, 217, 255, ${0.78 * twinkle})`);
       g.addColorStop(1, 'rgba(41, 217, 255, 0)');
-      ctx2d.fillStyle = g;
-      ctx2d.beginPath();
-      ctx2d.arc(x, y, glow, 0, Math.PI * 2);
-      ctx2d.fill();
+      this.signalCtx.fillStyle = g;
+      this.signalCtx.beginPath();
+      this.signalCtx.arc(x, y, glow, 0, Math.PI * 2);
+      this.signalCtx.fill();
     }
+    this.signalCtx.save();
+    this.signalCtx.globalCompositeOperation = 'destination-in';
+    this.signalCtx.drawImage(this.maskCanvas, fit.dx, fit.dy, this.w * fit.scale, this.h * fit.scale);
+    this.signalCtx.restore();
+    ctx2d.drawImage(this.signalCanvas, 0, 0);
     ctx2d.restore();
   }
 }
@@ -560,7 +583,6 @@ function tick(): void {
   //      held frame_0124. It deliberately stays animated under reduced-motion so
   //      this authored hero beat remains alive.
   const nerveOpacity = ins.nerveOverlayOpacity ?? 0;
-  stickyEl.classList.toggle('circulation-layout', ins.calloutKey === 'circ' || nerveOpacity > 0.001);
   if (nerveLayer && nerveOpacity > 0.001) {
     nerveLayer.render(nerveCanvas, nerveCtx, nerveOpacity, performance.now() - startTime);
     nerveCanvas.style.opacity = '1';
