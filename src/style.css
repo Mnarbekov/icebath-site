@@ -203,7 +203,8 @@ body {
   pointer-events: none;
   color: rgba(11, 46, 89, 0.66);
   font-size: clamp(3.3rem, 9vw, 5.7rem);
-  font-weight: 300;
+  font-weight: 150;
+  line-height: 1;
   letter-spacing: 0.22em;
   text-transform: uppercase;
   white-space: nowrap;

@@ -149,7 +149,7 @@ let autoActive = false;
 let autoRAF = 0;
 let autoLast = 0;
 let atEnd = false;
-const AUTO_DURATION_S = 26; // ~3x quicker than the original meditative 78s pace
+const AUTO_DURATION_S = 13; // ~2x quicker again (was 26); brisk auto playthrough
 
 function maxScroll(): number {
   return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
@@ -206,7 +206,7 @@ function reScrollToTop(): void {
 /** Place "Jump In" just above the (pinned, centered) panel. */
 function positionJumpin(): void {
   const r = panelEl.getBoundingClientRect();
-  const gap = Math.round(window.innerHeight * 0.03);
+  const gap = Math.round(window.innerHeight * 0.012);
   jumpinEl.style.top = `${Math.max(8, r.top - jumpinEl.offsetHeight - gap)}px`;
 }
 
