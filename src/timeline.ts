@@ -43,10 +43,18 @@ type Phase =
   // Opening choreography (Misha's directed F1 -> F2 -> F3 move, arch doc 8.2):
   //  f1f2: crossfade the live top-down bath (F1) out while the side-view bath
   //        cutout (F2) fades in, both centered in the 70% panel.
-  //  f2f3: the side bath (F2) slides straight DOWN off the bottom while the
-  //        falling-girl-with-sky frame (F3) fades in centered and HOLDS.
+  //  f2park: F2 slides straight DOWN to a fixed resting stop and HOLDS there
+  //          (rim + water surface parked near the panel bottom).
+  //  f2f3: with the bath parked, the falling-girl-with-sky frame (F3) fades in;
+  //        the parked bath hands off to F3 (which has its own water) at the end.
   | { kind: 'f1f2'; weight: number }
+  | { kind: 'f2park'; weight: number }
   | { kind: 'f2f3'; fall: number; weight: number };
+
+/** Parked resting level for the side bath (F2), as a fraction of canvas height
+ *  it is translated DOWN from centre. ~0.34 leaves only the rim + water surface
+ *  visible near the panel bottom (matching the reference composition). */
+export const F2_PARK_OFFSET = 0.34;
 
 export interface RenderInstruction {
   /** frame index to draw on the 2D canvas, or null. */
@@ -156,16 +164,17 @@ export class Timeline {
     this.phases = [
       { kind: 'webgl', tex: 'open', weight: 8 }, // 0  F1: live top-down bath hold
       { kind: 'f1f2', weight: 4 }, // 1  F1 -> F2 (side-view bath cutout), centered
-      { kind: 'f2f3', fall: fallStart, weight: 5 }, // 2  F2 slides down; F3 holds centered
-      { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 3 (fall/impact/underwater)
-      { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 4
-      { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 5 (face/eyes-open)
-      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 6
-      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 7
-      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 8
-      { kind: 'frame', frame: circF, callout: 'circ', weight: 9 }, // 9
-      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 10
-      { kind: 'webgl', tex: 'close', weight: 10 }, // 11
+      { kind: 'f2park', weight: 4 }, // 2  F2 slides down to its parked stop and holds
+      { kind: 'f2f3', fall: fallStart, weight: 5 }, // 3  bath parked; F3 fades in
+      { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 4 (fall/impact/underwater)
+      { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 5
+      { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 6 (face/eyes-open)
+      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 7
+      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 8
+      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 9
+      { kind: 'frame', frame: circF, callout: 'circ', weight: 9 }, // 10
+      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 11
+      { kind: 'webgl', tex: 'close', weight: 10 }, // 12
     ];
     void p1b; // p1b_side is now superseded by the F2 side-bath cutout layer
 
@@ -191,13 +200,13 @@ export class Timeline {
   private buildColorStops(): void {
     const stops: { g: number; hex: string }[] = [
       { g: 0.0, hex: '#C9D8E2' }, // Opening (identical to close)
-      { g: this.gAt(3, 0.154), hex: '#9CC0DD' }, // Fall (sky/air)
-      { g: this.gAt(3, 0.5), hex: '#49A6C6' }, // Impact (whitewater cyan)
-      { g: this.gAt(3, 0.904), hex: '#123A5A' }, // Underwater (deep ocean)
-      { g: this.gAt(5, 0.1), hex: '#0E2C46' }, // Face relaxed (calm navy)
-      { g: this.gAt(5, 0.9), hex: '#15436A' }, // Eyes open (steel-blue jolt)
-      { g: this.gAt(7, 0.5), hex: '#1E2A57' }, // Brain (cyber indigo)
-      { g: this.gAt(9, 0.5), hex: '#331C55' }, // Circulation (violet-magenta)
+      { g: this.gAt(4, 0.154), hex: '#9CC0DD' }, // Fall (sky/air)
+      { g: this.gAt(4, 0.5), hex: '#49A6C6' }, // Impact (whitewater cyan)
+      { g: this.gAt(4, 0.904), hex: '#123A5A' }, // Underwater (deep ocean)
+      { g: this.gAt(6, 0.1), hex: '#0E2C46' }, // Face relaxed (calm navy)
+      { g: this.gAt(6, 0.9), hex: '#15436A' }, // Eyes open (steel-blue jolt)
+      { g: this.gAt(8, 0.5), hex: '#1E2A57' }, // Brain (cyber indigo)
+      { g: this.gAt(10, 0.5), hex: '#331C55' }, // Circulation (violet-magenta)
       { g: 1.0, hex: '#C9D8E2' }, // Close (identical to opening)
     ];
     this.colorStops = stops.map((s) => ({ g: s.g, lab: rgbToOklab(hexToRgb(s.hex)) }));
@@ -277,18 +286,25 @@ export class Timeline {
         out.panelShadow = 0; // both F1 and F2 are transparent-on-surround: no rectangle
         break;
       }
+      case 'f2park': {
+        // Bath (F2) slides straight DOWN from centre to its parked stop and
+        // HOLDS there. No fall content yet - it appears only once parked.
+        const drop = smoothstep(0, 1, t);
+        out.sideBathOpacity = 1;
+        out.sideBathOffsetY = drop * F2_PARK_OFFSET;
+        out.panelShadow = 0; // transparent cutout on the surround: no rectangle
+        break;
+      }
       case 'f2f3': {
-        // Only F2 moves: the side bath slides straight DOWN off the bottom
-        // (eased, like the camera dropping) while F3 - the falling girl with
-        // sky - fades in centered and HOLDS (it does not move). F3 sits on the
-        // 2D canvas behind F2, so it is revealed as the bath clears.
+        // Bath is now parked; the falling-girl-with-sky frame (F3) fades in
+        // behind it. The parked bath hands off to F3 (which contains its own
+        // water at the bottom) over the last stretch, so there is no pop into
+        // the play beat. Only F3 fades; nothing moves.
         out.frameIndex = phase.fall;
         out.exactFrame = true; // keep F3 exact even under reduced-motion snapping
-        out.frameIndexAlpha = smoothstep(0, 0.45, t);
-        out.sideBathOpacity = 1;
-        const drop = smoothstep(0, 1, t); // gentle ease-in-out downward
-        out.sideBathOffsetY = drop * 1.25; // 0 -> 1.25 * height (fully below panel)
-        // Panel shadow tracks the full-bleed F3 as it fills in behind the bath.
+        out.frameIndexAlpha = smoothstep(0, 0.6, t);
+        out.sideBathOpacity = 1 - smoothstep(0.7, 1, t); // seamless handoff to F3
+        out.sideBathOffsetY = F2_PARK_OFFSET; // held at the stop
         out.panelShadow = out.frameIndexAlpha;
         break;
       }
