@@ -348,62 +348,14 @@ function resize(): void {
  *  translates the draw vertically by that fraction of the canvas height
  *  (0 = centered, positive = down) - used to slide the F2 side bath off-screen. */
 function drawCover(bmp: ImageBitmap, alpha = 1, offsetYFrac = 0): void {
-  const r = coverRect(bmp, offsetYFrac);
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(bmp, r.dx, r.dy, r.dw, r.dh);
-  ctx.globalAlpha = 1;
-}
-
-function coverRect(bmp: ImageBitmap, offsetYFrac = 0): { dx: number; dy: number; dw: number; dh: number } {
   const cw = frameCanvas.width;
   const ch = frameCanvas.height;
   const scale = Math.max(cw / bmp.width, ch / bmp.height);
   const dw = bmp.width * scale;
   const dh = bmp.height * scale;
-  return { dx: (cw - dw) / 2, dy: (ch - dh) / 2 + offsetYFrac * ch, dw, dh };
-}
-
-function clipBelowWaterline(y: number, amp: number, phase: number): void {
-  const cw = frameCanvas.width;
-  const ch = frameCanvas.height;
-  ctx.beginPath();
-  ctx.moveTo(0, ch);
-  ctx.lineTo(0, y);
-  const step = Math.max(18, cw / 28);
-  for (let x = 0; x <= cw + step; x += step) {
-    const yy = y
-      + Math.sin(x * 0.012 + phase * Math.PI * 1.6) * amp
-      + Math.sin(x * 0.027 - phase * Math.PI * 1.1) * amp * 0.45;
-    ctx.lineTo(x, yy);
-  }
-  ctx.lineTo(cw, ch);
-  ctx.closePath();
-  ctx.clip();
-}
-
-function drawBottomUpReveal(base: ImageBitmap, reveal: ImageBitmap, progress: number): void {
-  drawCover(base);
-  const t = clamp(progress, 0, 1);
-  const rect = coverRect(reveal);
-  const ch = frameCanvas.height;
-  const edgeY = ch * (1 - t);
-  const feather = clamp(ch * 0.045, 18, 58);
-  const amp = clamp(ch * 0.01, 4, 14);
-
-  ctx.save();
-  clipBelowWaterline(edgeY + feather * 0.5, amp, t);
-  ctx.drawImage(reveal, rect.dx, rect.dy, rect.dw, rect.dh);
-  ctx.restore();
-
-  const bands = 8;
-  for (let i = 1; i <= bands; i++) {
-    const k = i / bands;
-    ctx.save();
-    ctx.globalAlpha = 0.13 * k;
-    clipBelowWaterline(edgeY + feather * (0.5 - k), amp, t);
-    ctx.drawImage(reveal, rect.dx, rect.dy, rect.dw, rect.dh);
-    ctx.restore();
-  }
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(bmp, (cw - dw) / 2, (ch - dh) / 2 + offsetYFrac * ch, dw, dh);
+  ctx.globalAlpha = 1;
 }
 
 function reduceIndex(n: number): number {
@@ -614,18 +566,8 @@ function tick(): void {
     drawCover(skyBackdrop, ins.skyOpacity);
   }
   if (ins.frameIndex !== null) {
-    if (ins.bottomRevealFrame !== undefined && ins.bottomRevealProgress !== undefined) {
-      const base = frames[ins.frameIndex];
-      const reveal = frames[reduceIndex(ins.bottomRevealFrame)];
-      if (base && reveal) {
-        drawBottomUpReveal(base, reveal, ins.bottomRevealProgress);
-      } else if (base) {
-        drawCover(base, ins.frameIndexAlpha ?? 1);
-      }
-    } else {
-      const a = frames[ins.exactFrame ? ins.frameIndex : reduceIndex(ins.frameIndex)];
-      if (a) drawCover(a, ins.frameIndexAlpha ?? 1);
-    }
+    const a = frames[ins.exactFrame ? ins.frameIndex : reduceIndex(ins.frameIndex)];
+    if (a) drawCover(a, ins.frameIndexAlpha ?? 1);
     if (ins.frameB !== undefined && ins.frameBAlpha) {
       const b = frames[reduceIndex(ins.frameB)];
       if (b) drawCover(b, ins.frameBAlpha);
