@@ -39,17 +39,35 @@ type Phase =
   | { kind: 'webgl'; tex: 'open' | 'close'; weight: number }
   | { kind: 'play'; from: number; to: number; weight: number }
   | { kind: 'frame'; frame: number; callout?: string; weight: number }
-  | { kind: 'xfade'; from: State; to: State; weight: number };
+  | { kind: 'xfade'; from: State; to: State; weight: number }
+  // Opening choreography (Misha's directed F1 -> F2 -> F3 move, arch doc 8.2):
+  //  f1f2: crossfade the live top-down bath (F1) out while the side-view bath
+  //        cutout (F2) fades in, both centered in the 70% panel.
+  //  f2f3: the side bath (F2) slides straight DOWN off the bottom while the
+  //        falling-girl-with-sky frame (F3) fades in centered and HOLDS.
+  | { kind: 'f1f2'; weight: number }
+  | { kind: 'f2f3'; fall: number; weight: number };
 
 export interface RenderInstruction {
   /** frame index to draw on the 2D canvas, or null. */
   frameIndex: number | null;
+  /** alpha for the primary frame (default 1); used to fade F3 in behind F2. */
+  frameIndexAlpha?: number;
+  /** skip reduced-motion frame snapping for this frame (opening choreography). */
+  exactFrame?: boolean;
   /** optional second frame for a 2D crossfade + its alpha. */
   frameB?: number;
   frameBAlpha?: number;
+  /** side-view bath cutout (F2) layer: opacity + vertical offset (fraction of
+   *  canvas height; 0 = centered, positive = translated down). */
+  sideBathOpacity?: number;
+  sideBathOffsetY?: number;
   /** which webgl texture to show, or null to hide the gl layer. */
   webgl: 'open' | 'close' | null;
   webglOpacity: number;
+  /** panel drop-shadow strength 0..1 (defaults to 1 - webglOpacity). Set to 0
+   *  for the transparent F2 cutout so no rectangle shows behind it. */
+  panelShadow?: number;
   /** active callout text + opacity. */
   callout: string | null;
   calloutOpacity: number;
@@ -136,9 +154,9 @@ export class Timeline {
 
     // Scroll weights: the plunge is the hero motion so it owns the most scroll.
     this.phases = [
-      { kind: 'webgl', tex: 'open', weight: 8 }, // 0
-      { kind: 'xfade', from: { webgl: 'open' }, to: { frame: p1b }, weight: 4 }, // 1
-      { kind: 'xfade', from: { frame: p1b }, to: { frame: fallStart }, weight: 3 }, // 2
+      { kind: 'webgl', tex: 'open', weight: 8 }, // 0  F1: live top-down bath hold
+      { kind: 'f1f2', weight: 4 }, // 1  F1 -> F2 (side-view bath cutout), centered
+      { kind: 'f2f3', fall: fallStart, weight: 5 }, // 2  F2 slides down; F3 holds centered
       { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 3 (fall/impact/underwater)
       { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 4
       { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 5 (face/eyes-open)
@@ -149,6 +167,7 @@ export class Timeline {
       { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 10
       { kind: 'webgl', tex: 'close', weight: 10 }, // 11
     ];
+    void p1b; // p1b_side is now superseded by the F2 side-bath cutout layer
 
     const total = this.phases.reduce((s, p) => s + p.weight, 0);
     let acc = 0;
@@ -246,6 +265,31 @@ export class Timeline {
           out.callout = this.calloutText[phase.callout];
           out.calloutOpacity = Math.min(smoothstep(0, 0.25, t), smoothstep(1, 0.75, t));
         }
+        break;
+      }
+      case 'f1f2': {
+        // Live top-down bath (F1, webgl) crossfades out; the side-view bath
+        // cutout (F2) fades in, both centered in the panel.
+        out.webgl = 'open';
+        out.webglOpacity = 1 - t;
+        out.sideBathOpacity = smoothstep(0, 1, t);
+        out.sideBathOffsetY = 0;
+        out.panelShadow = 0; // both F1 and F2 are transparent-on-surround: no rectangle
+        break;
+      }
+      case 'f2f3': {
+        // Only F2 moves: the side bath slides straight DOWN off the bottom
+        // (eased, like the camera dropping) while F3 - the falling girl with
+        // sky - fades in centered and HOLDS (it does not move). F3 sits on the
+        // 2D canvas behind F2, so it is revealed as the bath clears.
+        out.frameIndex = phase.fall;
+        out.exactFrame = true; // keep F3 exact even under reduced-motion snapping
+        out.frameIndexAlpha = smoothstep(0, 0.45, t);
+        out.sideBathOpacity = 1;
+        const drop = smoothstep(0, 1, t); // gentle ease-in-out downward
+        out.sideBathOffsetY = drop * 1.25; // 0 -> 1.25 * height (fully below panel)
+        // Panel shadow tracks the full-bleed F3 as it fills in behind the bath.
+        out.panelShadow = out.frameIndexAlpha;
         break;
       }
       case 'xfade': {

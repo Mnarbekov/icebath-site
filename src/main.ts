@@ -44,6 +44,7 @@ const scrollhintEl = document.getElementById('scrollhint')!;
 
 const frames: (ImageBitmap | undefined)[] = [];
 const baths: Record<string, ImageBitmap> = {};
+let sideBath: ImageBitmap | null = null; // F2: side-view bath cutout (opening move)
 let manifest: Manifest;
 let timeline: Timeline;
 let water: WaterLayer | null = null;
@@ -118,15 +119,17 @@ function resize(): void {
   positionJumpin();
 }
 
-/** object-fit: cover math for a bitmap onto the 2D canvas. */
-function drawCover(bmp: ImageBitmap, alpha = 1): void {
+/** object-fit: cover math for a bitmap onto the 2D canvas. `offsetYFrac`
+ *  translates the draw vertically by that fraction of the canvas height
+ *  (0 = centered, positive = down) - used to slide the F2 side bath off-screen. */
+function drawCover(bmp: ImageBitmap, alpha = 1, offsetYFrac = 0): void {
   const cw = frameCanvas.width;
   const ch = frameCanvas.height;
   const scale = Math.max(cw / bmp.width, ch / bmp.height);
   const dw = bmp.width * scale;
   const dh = bmp.height * scale;
   ctx.globalAlpha = alpha;
-  ctx.drawImage(bmp, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  ctx.drawImage(bmp, (cw - dw) / 2, (ch - dh) / 2 + offsetYFrac * ch, dw, dh);
   ctx.globalAlpha = 1;
 }
 
@@ -281,18 +284,24 @@ function tick(): void {
   //      faded to zero for the transparent-bath WebGL bookends so the oval
   //      floats on the surround with no rectangle hint. Driven off the same
   //      crossfade value so it fades smoothly with the beat transitions. ----
-  const shadow = 1 - ins.webglOpacity;
+  const shadow = ins.panelShadow ?? (1 - ins.webglOpacity);
   panelEl.style.boxShadow = `0 8px 40px rgba(0, 0, 0, ${(0.28 * shadow).toFixed(3)})`;
 
   // ---- 2D frame layer ----
   ctx.clearRect(0, 0, frameCanvas.width, frameCanvas.height);
   if (ins.frameIndex !== null) {
-    const a = frames[reduceIndex(ins.frameIndex)];
-    if (a) drawCover(a, 1);
+    const a = frames[ins.exactFrame ? ins.frameIndex : reduceIndex(ins.frameIndex)];
+    if (a) drawCover(a, ins.frameIndexAlpha ?? 1);
     if (ins.frameB !== undefined && ins.frameBAlpha) {
       const b = frames[reduceIndex(ins.frameB)];
       if (b) drawCover(b, ins.frameBAlpha);
     }
+  }
+
+  // ---- F2 side-bath cutout (opening move): drawn ON TOP of the 2D frame so
+  //      it can slide down and reveal F3 (the falling scene) behind it. ----
+  if (sideBath && (ins.sideBathOpacity ?? 0) > 0.001) {
+    drawCover(sideBath, ins.sideBathOpacity, ins.sideBathOffsetY ?? 0);
   }
 
   // ---- WebGL water layer (opening / close bookends) ----
@@ -342,14 +351,16 @@ async function init(): Promise<void> {
   resize();
   window.addEventListener('resize', resize);
 
-  const [openBath, closeBath, openMask, closeMask] = await Promise.all([
+  const [openBath, closeBath, openMask, closeMask, f2] = await Promise.all([
     fetchBitmap('/webgl/bath-open.png'),
     fetchBitmap('/webgl/bath-close.png'),
     fetchMaskBitmap('/webgl/bath-open-mask.png'),
     fetchMaskBitmap('/webgl/bath-close-mask.png'),
+    fetchBitmap('/webgl/frame2-sidebath.png'),
   ]);
   baths.open = openBath;
   baths.close = closeBath;
+  sideBath = f2;
   if (water) {
     water.loadTexture('open', openBath);
     water.loadTexture('close', closeBath);
