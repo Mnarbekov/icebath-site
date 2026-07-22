@@ -54,16 +54,26 @@ body {
   /* box-shadow is driven per-frame from JS: full for photographic frames,
      zero for the transparent-bath bookends. Start at 0 (we open on a bookend). */
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0);
+  transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sticky.circulation-layout .panel {
+  transform: translateX(calc(-1 * clamp(120px, 11.5vw, 220px)));
 }
 
 @media (max-width: 768px) {
   .panel {
     width: min(92vw, 105vh);
   }
+
+  .sticky.circulation-layout .panel {
+    transform: none;
+  }
 }
 
 #frame-canvas,
-#gl-canvas {
+#gl-canvas,
+#nerve-canvas {
   position: absolute;
   inset: 0;
   display: block;
@@ -75,6 +85,12 @@ body {
 /* gl layer sits above the frames; its opacity is driven by the timeline. */
 #gl-canvas {
   z-index: 2;
+}
+
+#nerve-canvas {
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
 }
 
 /* Cyberpunk-accent data callout (impact onward), anchored to the panel. */
@@ -97,6 +113,34 @@ body {
   will-change: opacity;
 }
 
+.callout.circulation-callout {
+  left: calc(100% + clamp(24px, 4vw, 56px));
+  top: 50%;
+  bottom: auto;
+  width: clamp(230px, 22vw, 360px);
+  max-width: none;
+  padding: 0 0 0 1.05rem;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid rgba(41, 217, 255, 0.72);
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transform: translateY(var(--circ-caption-y, 0px));
+}
+
+.callout.circulation-callout p {
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: clamp(1rem, 1.65vw, 1.55rem);
+  font-weight: 300;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  color: rgba(234, 246, 255, 0.94);
+  text-shadow: 0 0 18px rgba(41, 217, 255, 0.28);
+}
+
 .callout p {
   margin: 0;
   font-size: clamp(0.95rem, 2.4vw, 1.4rem);
@@ -104,6 +148,17 @@ body {
   letter-spacing: 0.02em;
   color: var(--ink);
   text-shadow: 0 0 14px rgba(41, 230, 255, 0.4);
+}
+
+@media (max-width: 768px) {
+  .callout.circulation-callout {
+    left: 50%;
+    top: auto;
+    bottom: 5%;
+    width: min(82vw, 360px);
+    padding-left: 0.9rem;
+    transform: translate(-50%, var(--circ-caption-y, 0px));
+  }
 }
 
 .loading {

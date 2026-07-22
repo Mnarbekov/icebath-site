@@ -100,7 +100,10 @@ export interface RenderInstruction {
   panelShadow?: number;
   /** active callout text + opacity. */
   callout: string | null;
+  calloutKey?: string;
   calloutOpacity: number;
+  calloutProgress?: number;
+  nerveOverlayOpacity?: number;
 }
 
 function beat(m: Manifest, id: string): Beat {
@@ -195,7 +198,7 @@ export class Timeline {
       { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 8
       { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 9
       { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 10
-      { kind: 'frame', frame: circF, callout: 'circ', weight: 9 }, // 11
+      { kind: 'frame', frame: circF, callout: 'circ', weight: 24 }, // 11 - held for live heart/nerve read
       { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 12
       { kind: 'webgl', tex: 'close', weight: 10 }, // 13
     ];
@@ -229,7 +232,7 @@ export class Timeline {
       { g: this.gAt(7, 0.1), hex: '#0E2C46' }, // Face relaxed (calm navy)
       { g: this.gAt(7, 0.9), hex: '#15436A' }, // Eyes open (steel-blue jolt)
       { g: this.gAt(9, 0.5), hex: '#1E2A57' }, // Brain (cyber indigo)
-      { g: this.gAt(11, 0.5), hex: '#331C55' }, // Circulation (violet-magenta)
+      { g: this.gAt(11, 0.5), hex: '#001426' }, // Circulation (image-matched deep navy)
       { g: 1.0, hex: '#C9D8E2' }, // Close (identical to opening)
     ];
     this.colorStops = stops.map((s) => ({ g: s.g, lab: rgbToOklab(hexToRgb(s.hex)) }));
@@ -295,7 +298,14 @@ export class Timeline {
         out.frameIndex = phase.frame;
         if (phase.callout) {
           out.callout = this.calloutText[phase.callout];
-          out.calloutOpacity = Math.min(smoothstep(0, 0.25, t), smoothstep(1, 0.75, t));
+          out.calloutKey = phase.callout;
+          out.calloutProgress = t;
+          if (phase.callout === 'circ') {
+            out.calloutOpacity = Math.min(smoothstep(0.02, 0.22, t), smoothstep(1, 0.78, t));
+            out.nerveOverlayOpacity = Math.min(smoothstep(0, 0.16, t), smoothstep(1, 0.86, t));
+          } else {
+            out.calloutOpacity = Math.min(smoothstep(0, 0.25, t), smoothstep(1, 0.75, t));
+          }
         }
         break;
       }

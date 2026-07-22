@@ -1,6 +1,6 @@
 import './style.css';
 import Lenis from 'lenis';
-import { Timeline, type Manifest } from './timeline';
+import { Timeline, type Manifest, type RenderInstruction } from './timeline';
 import { WaterLayer } from './water';
 
 // Every refresh/load starts at the TOP on the opening bath - never wherever the
@@ -39,6 +39,8 @@ const frameCanvas = document.getElementById('frame-canvas') as HTMLCanvasElement
 // fill the panel completely via cover-fit.
 const ctx = frameCanvas.getContext('2d', { alpha: true })!;
 const glCanvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
+const nerveCanvas = document.getElementById('nerve-canvas') as HTMLCanvasElement;
+const nerveCtx = nerveCanvas.getContext('2d', { alpha: true })!;
 const panelEl = document.getElementById('panel')!;
 const stickyEl = document.getElementById('sticky')!;
 const sceneEl = document.getElementById('scene')!;
@@ -64,6 +66,7 @@ let skyBackdrop: ImageBitmap | null = null; // opaque sky behind the parked bath
 let manifest: Manifest;
 let timeline: Timeline;
 let water: WaterLayer | null = null;
+let nerveLayer: NerveLayer | null = null;
 let framesReady = false;
 let scrollProgress = 0;
 let lenis: Lenis | null = null;
@@ -99,6 +102,158 @@ async function fetchMaskBitmap(url: string): Promise<ImageBitmap> {
   });
 }
 
+interface SignalDot {
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  speed: number;
+  core: number;
+  glow: number;
+  phase: number;
+}
+
+class NerveLayer {
+  private maskCanvas = document.createElement('canvas');
+  private maskCtx = this.maskCanvas.getContext('2d', { willReadFrequently: true })!;
+  private pixels!: Uint8ClampedArray;
+  private points: { x: number; y: number }[] = [];
+  private dots: SignalDot[] = [];
+  private w = 1;
+  private h = 1;
+  private lastMs = performance.now();
+
+  constructor(mask: ImageBitmap) {
+    this.w = mask.width;
+    this.h = mask.height;
+    this.maskCanvas.width = this.w;
+    this.maskCanvas.height = this.h;
+    this.maskCtx.drawImage(mask, 0, 0);
+    this.pixels = this.maskCtx.getImageData(0, 0, this.w, this.h).data;
+
+    for (let y = 0; y < this.h; y += 3) {
+      for (let x = 0; x < this.w; x += 3) {
+        if (this.brightness(x, y) > 64) this.points.push({ x, y });
+      }
+    }
+    for (let i = 0; i < 22; i++) this.dots.push(this.spawn(i / 22));
+  }
+
+  resize(): void {
+    this.lastMs = performance.now();
+  }
+
+  private brightness(x: number, y: number): number {
+    const ix = Math.max(0, Math.min(this.w - 1, Math.round(x)));
+    const iy = Math.max(0, Math.min(this.h - 1, Math.round(y)));
+    const p = (iy * this.w + ix) * 4;
+    return Math.max(this.pixels[p], this.pixels[p + 1], this.pixels[p + 2], this.pixels[p + 3]);
+  }
+
+  private randomPoint(): { x: number; y: number } {
+    return this.points[Math.floor(Math.random() * this.points.length)] ?? { x: this.w * 0.55, y: this.h * 0.52 };
+  }
+
+  private spawn(phase = Math.random()): SignalDot {
+    const p = this.randomPoint();
+    return {
+      x: p.x,
+      y: p.y,
+      dir: Math.random() > 0.5 ? 1 : -1,
+      speed: 140 + Math.random() * 80,
+      core: 2 + Math.random() * 2,
+      glow: 10 + Math.random() * 8,
+      phase,
+    };
+  }
+
+  private tangent(x: number, y: number, dir: 1 | -1): { x: number; y: number } {
+    const d = 4;
+    const gx = this.brightness(x + d, y) - this.brightness(x - d, y);
+    const gy = this.brightness(x, y + d) - this.brightness(x, y - d);
+    let tx = -gy * dir;
+    let ty = gx * dir;
+    const m = Math.hypot(tx, ty);
+    if (m < 0.001) {
+      const a = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % (Math.PI * 2);
+      tx = Math.cos(a);
+      ty = Math.sin(a);
+    } else {
+      tx /= m;
+      ty /= m;
+    }
+    return { x: tx, y: ty };
+  }
+
+  private fit(canvas: HTMLCanvasElement): { dx: number; dy: number; scale: number } {
+    const scale = Math.max(canvas.width / this.w, canvas.height / this.h);
+    return {
+      dx: (canvas.width - this.w * scale) / 2,
+      dy: (canvas.height - this.h * scale) / 2,
+      scale,
+    };
+  }
+
+  render(canvas: HTMLCanvasElement, ctx2d: CanvasRenderingContext2D, opacity: number, timeMs: number): void {
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastMs) / 1000));
+    this.lastMs = now;
+    ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+    if (opacity <= 0.001) return;
+
+    const fit = this.fit(canvas);
+    ctx2d.save();
+    ctx2d.globalCompositeOperation = 'lighter';
+    ctx2d.globalAlpha = opacity;
+
+    const beat = (timeMs / 1000) % 0.9;
+    const pulse = beat < 0.12
+      ? beat / 0.12
+      : Math.exp(-((beat - 0.12) / 0.42));
+    const hx = fit.dx + 0.559 * this.w * fit.scale;
+    const hy = fit.dy + 0.515 * this.h * fit.scale;
+    const hr = 0.047 * this.w * fit.scale * (0.8 + pulse * 0.34);
+    const heart = ctx2d.createRadialGradient(hx, hy, hr * 0.06, hx, hy, hr * 1.8);
+    heart.addColorStop(0, `rgba(255, 108, 215, ${0.9 * opacity})`);
+    heart.addColorStop(0.2, `rgba(255, 108, 215, ${0.42 * pulse * opacity})`);
+    heart.addColorStop(0.55, `rgba(41, 217, 255, ${0.24 * pulse * opacity})`);
+    heart.addColorStop(1, 'rgba(41, 217, 255, 0)');
+    ctx2d.fillStyle = heart;
+    ctx2d.beginPath();
+    ctx2d.arc(hx, hy, hr * 1.8, 0, Math.PI * 2);
+    ctx2d.fill();
+
+    for (let i = 0; i < this.dots.length; i++) {
+      let dot = this.dots[i];
+      const v = this.tangent(dot.x, dot.y, dot.dir);
+      dot.x += v.x * dot.speed * dt;
+      dot.y += v.y * dot.speed * dt;
+      if (this.brightness(dot.x, dot.y) < 44) {
+        dot.x -= v.x * dot.speed * dt * 0.75;
+        dot.y -= v.y * dot.speed * dt * 0.75;
+        dot.dir = dot.dir === 1 ? -1 : 1;
+        if (this.brightness(dot.x, dot.y) < 44 || Math.random() < 0.025) {
+          dot = this.spawn(dot.phase);
+          this.dots[i] = dot;
+        }
+      }
+      const twinkle = 0.72 + 0.28 * Math.sin(timeMs * 0.006 + dot.phase * Math.PI * 2);
+      const x = fit.dx + dot.x * fit.scale;
+      const y = fit.dy + dot.y * fit.scale;
+      const core = dot.core * fit.scale;
+      const glow = dot.glow * fit.scale;
+      const g = ctx2d.createRadialGradient(x, y, core * 0.2, x, y, glow);
+      g.addColorStop(0, `rgba(236, 255, 255, ${0.95 * twinkle})`);
+      g.addColorStop(0.22, `rgba(41, 217, 255, ${0.78 * twinkle})`);
+      g.addColorStop(1, 'rgba(41, 217, 255, 0)');
+      ctx2d.fillStyle = g;
+      ctx2d.beginPath();
+      ctx2d.arc(x, y, glow, 0, Math.PI * 2);
+      ctx2d.fill();
+    }
+    ctx2d.restore();
+  }
+}
+
 async function preloadFrames(): Promise<void> {
   let done = 0;
   const total = manifest.frameCount;
@@ -131,7 +286,10 @@ function resize(): void {
   const h = Math.max(1, Math.round(rect.height * dpr));
   frameCanvas.width = w;
   frameCanvas.height = h;
+  nerveCanvas.width = w;
+  nerveCanvas.height = h;
   if (water) water.resize(w, h);
+  if (nerveLayer) nerveLayer.resize();
   positionJumpin();
 }
 
@@ -296,6 +454,17 @@ function updateOverlays(progress: number): void {
   }
 }
 
+function captionY(ins: RenderInstruction): number {
+  const t = ins.calloutProgress ?? 0;
+  if (t < 0.22) {
+    return 84 * (1 - t / 0.22);
+  }
+  if (t < 0.72) {
+    return 0;
+  }
+  return -136 * ((t - 0.72) / 0.28);
+}
+
 function wireAffordances(): void {
   autoscrollBtn.addEventListener('click', () => {
     if (atEnd) reScrollToTop();
@@ -387,13 +556,34 @@ function tick(): void {
     glCanvas.style.opacity = '0';
   }
 
+  // ---- Live circulation overlay: heart pulse + masked nerve signals over the
+  //      held frame_0124. It deliberately stays animated under reduced-motion so
+  //      this authored hero beat remains alive.
+  const nerveOpacity = ins.nerveOverlayOpacity ?? 0;
+  stickyEl.classList.toggle('circulation-layout', ins.calloutKey === 'circ' || nerveOpacity > 0.001);
+  if (nerveLayer && nerveOpacity > 0.001) {
+    nerveLayer.render(nerveCanvas, nerveCtx, nerveOpacity, performance.now() - startTime);
+    nerveCanvas.style.opacity = '1';
+  } else {
+    nerveCtx.clearRect(0, 0, nerveCanvas.width, nerveCanvas.height);
+    nerveCanvas.style.opacity = '0';
+  }
+
   // ---- Callouts (mid-story, kept) ----
   if (ins.callout && ins.calloutOpacity > 0.01) {
     calloutTextEl.textContent = ins.callout;
+    calloutEl.classList.toggle('circulation-callout', ins.calloutKey === 'circ');
+    if (ins.calloutKey === 'circ') {
+      calloutEl.style.setProperty('--circ-caption-y', `${captionY(ins).toFixed(1)}px`);
+    } else {
+      calloutEl.style.removeProperty('--circ-caption-y');
+    }
     calloutEl.style.opacity = String(ins.calloutOpacity);
     calloutEl.hidden = false;
   } else {
     calloutEl.hidden = true;
+    calloutEl.classList.remove('circulation-callout');
+    calloutEl.style.removeProperty('--circ-caption-y');
   }
 
   // ---- Subtle scroll affordances ----
@@ -414,7 +604,7 @@ async function init(): Promise<void> {
   resize();
   window.addEventListener('resize', resize);
 
-  const [openBath, closeBath, openMask, closeMask, f2, sky, turning] = await Promise.all([
+  const [openBath, closeBath, openMask, closeMask, f2, sky, turning, nerveMask] = await Promise.all([
     fetchBitmap('/webgl/bath-open.png'),
     fetchBitmap('/webgl/bath-close.png'),
     fetchMaskBitmap('/webgl/bath-open-mask.png'),
@@ -422,12 +612,15 @@ async function init(): Promise<void> {
     fetchBitmap('/webgl/frame2-sidebath.png'),
     fetchBitmap('/webgl/sky-backdrop.png'),
     fetchBitmap('/webgl/bath-turning.png'),
+    fetchMaskBitmap('/webgl/nerve-mask.png'),
   ]);
   baths.open = openBath;
   baths.close = closeBath;
   sideBath = f2;
   skyBackdrop = sky;
   turningBath = turning;
+  nerveLayer = new NerveLayer(nerveMask);
+  nerveLayer.resize();
   if (water) {
     water.loadTexture('open', openBath);
     water.loadTexture('close', closeBath);
