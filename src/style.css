@@ -27,7 +27,8 @@ body {
 /* The tall scene owns the scroll distance mapped to the whole cinematic. */
 .scene {
   position: relative;
-  height: 900vh;
+  /* 1700vh gives 1600vh of scrub distance, exactly 2x the old 800vh range. */
+  height: 1700vh;
 }
 
 .sticky {
@@ -104,7 +105,7 @@ body {
   will-change: opacity;
 }
 
-.callout.circulation-callout {
+.callout.side-callout {
   left: calc(100% + clamp(10px, 1.2vw, 18px));
   top: 50%;
   bottom: auto;
@@ -119,10 +120,10 @@ body {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  transform: translateY(var(--circ-caption-y, 0px));
+  transform: translateY(var(--side-caption-y, 0px));
 }
 
-.callout.circulation-callout p {
+.callout.side-callout p {
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: clamp(0.86rem, 1.18vw, 1.16rem);
   font-weight: 300;
@@ -142,13 +143,13 @@ body {
 }
 
 @media (max-width: 768px) {
-  .callout.circulation-callout {
+  .callout.side-callout {
     left: 50%;
     top: auto;
     bottom: 5%;
     width: min(82vw, 360px);
     padding-left: 0.9rem;
-    transform: translate(-50%, var(--circ-caption-y, 0px));
+    transform: translate(-50%, var(--side-caption-y, 0px));
   }
 }
 

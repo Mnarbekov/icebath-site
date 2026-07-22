@@ -68,7 +68,7 @@ type Phase =
  *  Rendered self-check showed a remaining visual gap, so the parked stop is lower. */
 export const F2_PARK_OFFSET = 0.42;
 const TURN_DROP_START_SHARE = 0.44;
-const SKY_HOLD_FRAC = 0.28;
+const SKY_HOLD_FRAC = 0.46;
 
 export interface RenderInstruction {
   /** frame index to draw on the 2D canvas, or null. */
@@ -182,6 +182,7 @@ export class Timeline {
     const eyesEnd = eyes.endFrame ?? 122;
     const brainF = beat(m, 'brain').startFrame ?? 123;
     const circF = beat(m, 'circulation').startFrame ?? 124;
+    this.calloutText.eyes = eyes.callout?.text ?? '';
     this.calloutText.brain = beat(m, 'brain').callout?.text ?? '';
     this.calloutText.circ = beat(m, 'circulation').callout?.text ?? '';
 
@@ -195,12 +196,13 @@ export class Timeline {
       { kind: 'play', from: fallStart, to: plungeEnd, weight: 40 }, // 5 (fall/impact/underwater)
       { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 6
       { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 7 (face/eyes-open)
-      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 8
-      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 9
-      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 10
-      { kind: 'frame', frame: circF, callout: 'circ', weight: 24 }, // 11 - held for live heart/nerve read
-      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 12
-      { kind: 'webgl', tex: 'close', weight: 10 }, // 13
+      { kind: 'frame', frame: eyesEnd, callout: 'eyes', weight: 9 }, // 8 - held for alarm read
+      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 9
+      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 10
+      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 11
+      { kind: 'frame', frame: circF, callout: 'circ', weight: 24 }, // 12 - held for live heart/nerve read
+      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 13
+      { kind: 'webgl', tex: 'close', weight: 10 }, // 14
     ];
     void p1b; // p1b_side is now superseded by the F2 side-bath cutout layer
 
@@ -304,7 +306,7 @@ export class Timeline {
             out.calloutOpacity = Math.min(smoothstep(0.02, 0.22, t), smoothstep(1, 0.78, t));
             out.nerveOverlayOpacity = Math.min(smoothstep(0, 0.16, t), smoothstep(1, 0.86, t));
           } else {
-            out.calloutOpacity = Math.min(smoothstep(0, 0.25, t), smoothstep(1, 0.75, t));
+            out.calloutOpacity = Math.min(smoothstep(0.02, 0.22, t), smoothstep(1, 0.78, t));
           }
         }
         break;
@@ -369,8 +371,9 @@ export class Timeline {
           out.frameIndex = (to as { frame: number }).frame;
         } else if ('webgl' in to) {
           out.webgl = to.webgl;
-          out.webglOpacity = t;
+          out.webglOpacity = smoothstep(0.46, 1, t);
           out.frameIndex = (from as { frame: number }).frame;
+          out.frameIndexAlpha = 1 - smoothstep(0, 0.42, t);
         } else {
           out.frameIndex = (from as { frame: number }).frame;
           out.frameB = (to as { frame: number }).frame;

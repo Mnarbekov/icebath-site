@@ -32,6 +32,8 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 const variant = isMobile ? 'mobile' : 'desktop';
 const dprCap = isMobile ? 1.5 : 2;
 const REDUCED_FRAME_STEP = 4; // reduced-motion: snap to every Nth key pose
+const NERVE_LUMINANCE_THRESHOLD = 224;
+const NERVE_ERODE_MIN_NEIGHBORS = 5;
 
 const frameCanvas = document.getElementById('frame-canvas') as HTMLCanvasElement;
 // alpha:true so the transparent bath bookends let the scroll-driven surround
@@ -131,9 +133,35 @@ class NerveLayer {
     this.maskCanvas.height = this.h;
     this.maskCtx.drawImage(mask, 0, 0);
     const imageData = this.maskCtx.getImageData(0, 0, this.w, this.h);
+    const source = new Uint8ClampedArray(imageData.data);
+    const keep = new Uint8Array(this.w * this.h);
+    for (let y = 1; y < this.h - 1; y++) {
+      for (let x = 1; x < this.w - 1; x++) {
+        const idx = y * this.w + x;
+        const p = idx * 4;
+        const lum = Math.max(source[p], source[p + 1], source[p + 2]);
+        if (lum < NERVE_LUMINANCE_THRESHOLD) continue;
+        let support = 0;
+        for (let yy = -1; yy <= 1; yy++) {
+          for (let xx = -1; xx <= 1; xx++) {
+            const np = ((y + yy) * this.w + (x + xx)) * 4;
+            if (Math.max(source[np], source[np + 1], source[np + 2]) >= NERVE_LUMINANCE_THRESHOLD) support++;
+          }
+        }
+        if (support >= NERVE_ERODE_MIN_NEIGHBORS) keep[idx] = 1;
+      }
+    }
+    for (let i = 0; i < imageData.data.length; i += 4) {
+      const idx = i / 4;
+      const lum = keep[idx] ? Math.max(source[i], source[i + 1], source[i + 2]) : 0;
+      imageData.data[i] = lum;
+      imageData.data[i + 1] = lum;
+      imageData.data[i + 2] = lum;
+      imageData.data[i + 3] = lum;
+    }
     this.pixels = new Uint8ClampedArray(imageData.data);
     for (let i = 0; i < imageData.data.length; i += 4) {
-      const lum = Math.max(imageData.data[i], imageData.data[i + 1], imageData.data[i + 2]);
+      const lum = imageData.data[i];
       imageData.data[i] = 255;
       imageData.data[i + 1] = 255;
       imageData.data[i + 2] = 255;
@@ -143,7 +171,7 @@ class NerveLayer {
 
     for (let y = 0; y < this.h; y += 3) {
       for (let x = 0; x < this.w; x += 3) {
-        if (this.brightness(x, y) > 64) this.points.push({ x, y });
+        if (this.brightness(x, y) > 0) this.points.push({ x, y });
       }
     }
     for (let i = 0; i < 22; i++) this.dots.push(this.spawn(i / 22));
@@ -243,11 +271,11 @@ class NerveLayer {
       const v = this.tangent(dot.x, dot.y, dot.dir);
       dot.x += v.x * dot.speed * dt;
       dot.y += v.y * dot.speed * dt;
-      if (this.brightness(dot.x, dot.y) < 44) {
+      if (this.brightness(dot.x, dot.y) <= 0) {
         dot.x -= v.x * dot.speed * dt * 0.75;
         dot.y -= v.y * dot.speed * dt * 0.75;
         dot.dir = dot.dir === 1 ? -1 : 1;
-        if (this.brightness(dot.x, dot.y) < 44 || Math.random() < 0.025) {
+        if (this.brightness(dot.x, dot.y) <= 0 || Math.random() < 0.025) {
           dot = this.spawn(dot.phase);
           this.dots[i] = dot;
         }
@@ -354,7 +382,7 @@ let stillnessArmed = false;
 let stillnessSettled = false;
 const STILL_TRIGGER = 0.955; // close bookend fully in view (phase 11 spans ~0.914..1)
 const STILL_FADE_START = 0.925; // below this, hidden
-const AUTO_DURATION_S = 13; // ~2x quicker again (was 26); brisk auto playthrough
+const AUTO_DURATION_S = 26;
 
 function maxScroll(): number {
   return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
@@ -594,18 +622,19 @@ function tick(): void {
   // ---- Callouts (mid-story, kept) ----
   if (ins.callout && ins.calloutOpacity > 0.01) {
     calloutTextEl.textContent = ins.callout;
-    calloutEl.classList.toggle('circulation-callout', ins.calloutKey === 'circ');
-    if (ins.calloutKey === 'circ') {
-      calloutEl.style.setProperty('--circ-caption-y', `${captionY(ins).toFixed(1)}px`);
+    const sideCallout = ins.calloutKey === 'eyes' || ins.calloutKey === 'brain' || ins.calloutKey === 'circ';
+    calloutEl.classList.toggle('side-callout', sideCallout);
+    if (sideCallout) {
+      calloutEl.style.setProperty('--side-caption-y', `${captionY(ins).toFixed(1)}px`);
     } else {
-      calloutEl.style.removeProperty('--circ-caption-y');
+      calloutEl.style.removeProperty('--side-caption-y');
     }
     calloutEl.style.opacity = String(ins.calloutOpacity);
     calloutEl.hidden = false;
   } else {
     calloutEl.hidden = true;
-    calloutEl.classList.remove('circulation-callout');
-    calloutEl.style.removeProperty('--circ-caption-y');
+    calloutEl.classList.remove('side-callout');
+    calloutEl.style.removeProperty('--side-caption-y');
   }
 
   // ---- Subtle scroll affordances ----
