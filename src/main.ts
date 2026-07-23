@@ -67,11 +67,13 @@ const soundToggleBtn = document.getElementById('soundtoggle') as HTMLButtonEleme
 const soundToggleIcon = soundToggleBtn.querySelector('.as-icon')!;
 
 // ---- Audio: the plunge sting ----------------------------------------------
-// Two one-shot clips, preloaded once. When the plunge frame crosses 46 (the
+// Two one-shot clips, preloaded once. When the plunge frame crosses 42 (the
 // moment she hits the water) on a downward scroll we play the splash; when the
 // splash ENDS we play the muffled underwater bed (which self-fades). Never on
-// page load - reaching frame 46 always requires a user scroll gesture. play()
-// is wrapped in .catch to swallow any autoplay-policy rejection silently.
+// page load. Because the trigger is scroll-driven and a wheel/trackpad scroll
+// does NOT grant a user activation, we ARM the clips on the first real gesture
+// (see primeAudio) so the later scroll-triggered play() is allowed. play() is
+// wrapped in .catch to swallow any autoplay-policy rejection silently.
 const WATER_HIT_FRAME = 42; // the moment she breaks the surface
 const WATER_RESET_FRAME = 36; // scroll back below this to re-arm the sting
 const splashAudio = new Audio('/audio/splash.mp3');
@@ -87,6 +89,36 @@ splashAudio.onended = () => {
   underwaterAudio.play().catch(() => {});
 };
 let soundOn = localStorage.getItem('icebath.sound') !== '0'; // default ON
+
+// Autoplay unlock: browsers block programmatic audio until the document has had a
+// real user gesture (a wheel/trackpad scroll does NOT count). The plunge sting is
+// scroll-triggered, so without this the first descent is silent until the user
+// clicks/taps something. On the first genuine gesture we arm both clips (muted
+// play -> pause) so the later scroll-driven play() is permitted. We only latch as
+// primed when playback actually unlocks (a wheel event may still be rejected).
+let audioPrimed = false;
+const PRIME_EVENTS = ['pointerdown', 'touchstart', 'keydown', 'click', 'wheel'];
+function armClip(a: HTMLAudioElement): Promise<void> {
+  a.muted = true;
+  return a.play().then(() => {
+    a.pause();
+    a.currentTime = 0;
+    a.muted = false;
+  });
+}
+function primeAudio(): void {
+  if (audioPrimed) return;
+  armClip(splashAudio)
+    .then(() => armClip(underwaterAudio).catch(() => {}))
+    .then(() => {
+      audioPrimed = true;
+      for (const e of PRIME_EVENTS) window.removeEventListener(e, primeAudio);
+    })
+    .catch(() => {
+      splashAudio.muted = false; // gesture didn't unlock (e.g. wheel); keep listening
+    });
+}
+for (const e of PRIME_EVENTS) window.addEventListener(e, primeAudio, { passive: true });
 let waterSoundFired = false; // one-shot latch per descent
 let prevFrame: number | null = null; // logical target frame from the last tick
 
