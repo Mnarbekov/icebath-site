@@ -106,10 +106,11 @@ body {
 }
 
 .callout.side-callout {
-  left: calc(100% + clamp(10px, 1.2vw, 18px));
-  top: 50%;
+  top: 0;
   bottom: auto;
-  width: clamp(150px, 13.2vw, 192px);
+  left: calc(100% + clamp(6px, 0.7vw, 12px));
+  width: min(clamp(180px, 15vw, 280px),
+             calc(50vw - 50% - 0.7vw - 1rem));
   max-width: none;
   padding: 0 0 0 1.05rem;
   text-align: left;
@@ -125,9 +126,9 @@ body {
 
 .callout.side-callout p {
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: clamp(0.86rem, 1.18vw, 1.16rem);
+  font-size: clamp(1.7rem, 2.36vw, 2.3rem);
   font-weight: 300;
-  line-height: 1.18;
+  line-height: 1.15;
   letter-spacing: -0.015em;
   color: rgba(234, 246, 255, 0.94);
   text-shadow: 0 0 18px rgba(41, 217, 255, 0.28);
@@ -148,8 +149,13 @@ body {
     top: auto;
     bottom: 5%;
     width: min(82vw, 360px);
+    max-width: none;
     padding-left: 0.9rem;
     transform: translate(-50%, var(--side-caption-y, 0px));
+  }
+  .callout.side-callout p {
+    font-size: clamp(1.15rem, 4.6vw, 1.5rem);
+    line-height: 1.2;
   }
 }
 
@@ -200,8 +206,11 @@ body {
    attention. Ink navy, low contrast, small, calm. No bounce/pulse.
    --------------------------------------------------------------------------- */
 
-/* 1) Auto-scroll / Re-scroll ghost button, top-right. */
-#autoscroll {
+/* 1) Auto-scroll / Re-scroll ghost button, top-right. The sound toggle (2b)
+      reuses this exact treatment - same size, shape, ink navy, blur - and sits
+      just below it in the same top-right cluster. */
+#autoscroll,
+#soundtoggle {
   position: fixed;
   top: 20px;
   right: 20px;
@@ -228,15 +237,22 @@ body {
     background 0.3s ease,
     opacity 0.3s ease;
 }
-#autoscroll:hover {
+#autoscroll:hover,
+#soundtoggle:hover {
   color: rgba(11, 46, 89, 0.9);
   border-color: rgba(11, 46, 89, 0.4);
   background: rgba(255, 255, 255, 0.32);
 }
-#autoscroll .as-icon {
+#autoscroll .as-icon,
+#soundtoggle .as-icon {
   font-size: 0.9em;
   line-height: 1;
   opacity: 0.85;
+}
+
+/* 2b) Sound toggle: identical ghost button, parked directly below auto-scroll. */
+#soundtoggle {
+  top: 62px;
 }
 
 /* 2) "Jump In" (opening) + "Stillness" (closing) hero titles. Identical look;
@@ -276,8 +292,41 @@ body {
   animation: jumpin-drop 2.55s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Signature byline: mirrors the hero-title look but at half size, anchored to
+   the bottom-center. main.ts reveals + fades it in lockstep with #stillness. */
+#byline {
+  position: fixed;
+  left: 50%;
+  bottom: 5%;
+  transform: translate(-50%, 0);
+  z-index: 20;
+  pointer-events: none;
+  color: rgba(11, 46, 89, 0.66);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: clamp(0.825rem, 2.25vw, 1.425rem); /* quarter of the Stillness clamp */
+  font-weight: 100;
+  line-height: 1;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  will-change: opacity;
+}
+
+/* Byline must never clip the author name on narrow screens (unlike the big hero
+   titles, a partial name is a defect): shrink size + letter-spacing to fit. */
+@media (max-width: 768px) {
+  #byline {
+    bottom: 4%;
+    font-size: clamp(0.6rem, 2.1vw, 0.7rem);
+    letter-spacing: 0.14em;
+  }
+}
+
 /* Overlays start hidden (critical CSS) and are revealed by JS once positioned. */
 body.ui-ready #autoscroll,
+body.ui-ready #soundtoggle,
 body.ui-ready #scrollhint,
 body.ui-ready #loading {
   visibility: visible;
@@ -319,6 +368,12 @@ body.ui-ready #loading {
 @media (max-width: 768px) {
   #autoscroll {
     top: 14px;
+    right: 14px;
+    padding: 0.45em 0.75em;
+    font-size: 0.66rem;
+  }
+  #soundtoggle {
+    top: 52px;
     right: 14px;
     padding: 0.45em 0.75em;
     font-size: 0.66rem;

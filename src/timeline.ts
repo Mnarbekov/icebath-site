@@ -38,6 +38,7 @@ type State = { frame: number } | { webgl: 'open' | 'close' };
 type Phase =
   | { kind: 'webgl'; tex: 'open' | 'close'; weight: number }
   | { kind: 'play'; from: number; to: number; weight: number }
+  | { kind: 'loop'; from: number; to: number; callout: string; weight: number }
   | { kind: 'frame'; frame: number; callout?: string; weight: number }
   | { kind: 'xfade'; from: State; to: State; weight: number }
   // Opening choreography (Misha's directed rotate-while-dropping move, arch doc 8.2):
@@ -104,6 +105,9 @@ export interface RenderInstruction {
   calloutOpacity: number;
   calloutProgress?: number;
   nerveOverlayOpacity?: number;
+  /** auto-play loop frame range (inclusive); main.ts time-cycles these frames. */
+  loopFrom?: number;
+  loopTo?: number;
 }
 
 function beat(m: Manifest, id: string): Beat {
@@ -180,8 +184,10 @@ export class Timeline {
     const eyes = beat(m, 'face_eyes_open');
     const eyesStart = eyes.startFrame ?? 106;
     const eyesEnd = eyes.endFrame ?? 122;
-    const brainF = beat(m, 'brain').startFrame ?? 123;
-    const circF = beat(m, 'circulation').startFrame ?? 124;
+    const brainFrom = beat(m, 'brain').startFrame ?? 101;
+    const brainTo = beat(m, 'brain').endFrame ?? 128;
+    const circFrom = beat(m, 'circulation').startFrame ?? 129;
+    const circTo = beat(m, 'circulation').endFrame ?? 156;
     this.calloutText.eyes = eyes.callout?.text ?? '';
     this.calloutText.brain = beat(m, 'brain').callout?.text ?? '';
     this.calloutText.circ = beat(m, 'circulation').callout?.text ?? '';
@@ -197,11 +203,11 @@ export class Timeline {
       { kind: 'xfade', from: { frame: plungeEnd }, to: { frame: eyesStart }, weight: 5 }, // 6
       { kind: 'play', from: eyesStart, to: eyesEnd, weight: 12 }, // 7 (face/eyes-open)
       { kind: 'frame', frame: eyesEnd, callout: 'eyes', weight: 9 }, // 8 - held for alarm read
-      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainF }, weight: 5 }, // 9
-      { kind: 'frame', frame: brainF, callout: 'brain', weight: 9 }, // 10
-      { kind: 'xfade', from: { frame: brainF }, to: { frame: circF }, weight: 5 }, // 11
-      { kind: 'frame', frame: circF, callout: 'circ', weight: 24 }, // 12 - held for live heart/nerve read
-      { kind: 'xfade', from: { frame: circF }, to: { webgl: 'close' }, weight: 5 }, // 13
+      { kind: 'xfade', from: { frame: eyesEnd }, to: { frame: brainFrom }, weight: 5 }, // 9
+      { kind: 'loop', from: brainFrom, to: brainTo, callout: 'brain', weight: 14 }, // 10 - auto-play brain pulse
+      { kind: 'xfade', from: { frame: brainTo }, to: { frame: circFrom }, weight: 5 }, // 11
+      { kind: 'loop', from: circFrom, to: circTo, callout: 'circ', weight: 24 }, // 12 - auto-play circulation pulse
+      { kind: 'xfade', from: { frame: circTo }, to: { webgl: 'close' }, weight: 5 }, // 13
       { kind: 'webgl', tex: 'close', weight: 10 }, // 14
     ];
     void p1b; // p1b_side is now superseded by the F2 side-bath cutout layer
@@ -296,6 +302,15 @@ export class Timeline {
         out.frameIndex = n;
         break;
       }
+      case 'loop': {
+        out.loopFrom = phase.from;
+        out.loopTo = phase.to;
+        out.callout = this.calloutText[phase.callout];
+        out.calloutKey = phase.callout;
+        out.calloutProgress = t;
+        out.calloutOpacity = Math.min(smoothstep(0.02, 0.22, t), smoothstep(1, 0.78, t));
+        break;
+      }
       case 'frame': {
         out.frameIndex = phase.frame;
         if (phase.callout) {
@@ -357,7 +372,7 @@ export class Timeline {
         out.frameIndex = phase.fall;
         out.exactFrame = true; // keep F3 exact even under reduced-motion snapping
         out.frameIndexAlpha = smoothstep(SKY_HOLD_FRAC, 0.72, t);
-        out.sideBathOpacity = 1 - smoothstep(0.7, 1, t); // seamless handoff to F3
+        out.sideBathOpacity = 1 - smoothstep(SKY_HOLD_FRAC, 0.72, t); // seamless handoff to F3
         out.sideBathOffsetY = F2_PARK_OFFSET; // held at the stop
         out.panelShadow = out.frameIndexAlpha;
         break;
@@ -374,6 +389,7 @@ export class Timeline {
           out.webglOpacity = smoothstep(0.46, 1, t);
           out.frameIndex = (from as { frame: number }).frame;
           out.frameIndexAlpha = 1 - smoothstep(0, 0.42, t);
+          out.panelShadow = out.frameIndexAlpha;
         } else {
           out.frameIndex = (from as { frame: number }).frame;
           out.frameB = (to as { frame: number }).frame;

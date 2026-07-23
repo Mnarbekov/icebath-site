@@ -32,6 +32,7 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 const variant = isMobile ? 'mobile' : 'desktop';
 const dprCap = isMobile ? 1.5 : 2;
 const REDUCED_FRAME_STEP = 4; // reduced-motion: snap to every Nth key pose
+const LOOP_FPS = 12; // auto-play pulse loops (brain/circulation) - calm cadence
 const NERVE_LUMINANCE_THRESHOLD = 224;
 const NERVE_ERODE_MIN_NEIGHBORS = 5;
 
@@ -58,7 +59,36 @@ const autoscrollIcon = autoscrollBtn.querySelector('.as-icon')!;
 const autoscrollLabel = autoscrollBtn.querySelector('.as-label')!;
 const jumpinEl = document.getElementById('jumpin')!;
 const stillnessEl = document.getElementById('stillness')!;
+const bylineEl = document.getElementById('byline')!;
 const scrollhintEl = document.getElementById('scrollhint')!;
+
+// Sound toggle (reuses the autoscroll ghost-button chrome).
+const soundToggleBtn = document.getElementById('soundtoggle') as HTMLButtonElement;
+const soundToggleIcon = soundToggleBtn.querySelector('.as-icon')!;
+
+// ---- Audio: the plunge sting ----------------------------------------------
+// Two one-shot clips, preloaded once. When the plunge frame crosses 46 (the
+// moment she hits the water) on a downward scroll we play the splash; when the
+// splash ENDS we play the muffled underwater bed (which self-fades). Never on
+// page load - reaching frame 46 always requires a user scroll gesture. play()
+// is wrapped in .catch to swallow any autoplay-policy rejection silently.
+const WATER_HIT_FRAME = 42; // the moment she breaks the surface
+const WATER_RESET_FRAME = 36; // scroll back below this to re-arm the sting
+const splashAudio = new Audio('/audio/splash.mp3');
+splashAudio.preload = 'auto';
+splashAudio.volume = 0.9;
+const underwaterAudio = new Audio('/audio/underwater.mp3');
+underwaterAudio.preload = 'auto';
+underwaterAudio.volume = 0.7;
+// Splash, THEN muffled underwater (the underwater clip fades out on its own).
+splashAudio.onended = () => {
+  if (!soundOn) return;
+  underwaterAudio.currentTime = 0;
+  underwaterAudio.play().catch(() => {});
+};
+let soundOn = localStorage.getItem('icebath.sound') !== '0'; // default ON
+let waterSoundFired = false; // one-shot latch per descent
+let prevFrame: number | null = null; // logical target frame from the last tick
 
 const frames: (ImageBitmap | undefined)[] = [];
 const baths: Record<string, ImageBitmap> = {};
@@ -484,6 +514,12 @@ function updateOverlays(progress: number): void {
   }
   if (stillnessSettled) {
     stillnessEl.style.opacity = stillOpacity.toFixed(3);
+    // Byline rides the same settled-state + opacity as Stillness, so it appears
+    // just after Stillness lands and hides again when scrolling back up.
+    bylineEl.style.visibility = 'visible';
+    bylineEl.style.opacity = stillOpacity.toFixed(3);
+  } else {
+    bylineEl.style.opacity = '0';
   }
 
   // Scroll hint: a one-time nudge that fades out as soon as scrolling begins.
@@ -507,13 +543,22 @@ function updateOverlays(progress: number): void {
 
 function captionY(ins: RenderInstruction): number {
   const t = ins.calloutProgress ?? 0;
-  if (t < 0.22) {
-    return 84 * (1 - t / 0.22);
+  const REST = 6;
+  if (t < 0.15) {
+    const k = t / 0.15;
+    const e = 1 - Math.pow(1 - k, 2);
+    return 70 + (REST - 70) * e;
   }
-  if (t < 0.72) {
-    return 0;
+  if (t < 0.9) {
+    return REST;
   }
-  return -136 * ((t - 0.72) / 0.28);
+  const k = (t - 0.9) / 0.1;
+  return REST - 8 * k;
+}
+
+function updateSoundIcon(): void {
+  soundToggleIcon.innerHTML = soundOn ? '&#128266;' : '&#128263;'; // speaker on / muted
+  soundToggleBtn.setAttribute('aria-pressed', String(soundOn));
 }
 
 function wireAffordances(): void {
@@ -521,6 +566,18 @@ function wireAffordances(): void {
     if (atEnd) reScrollToTop();
     else if (autoActive) stopAutoscroll();
     else startAutoscroll();
+  });
+  // Sound toggle: flips soundOn, persists it, updates the icon. Muting pauses
+  // anything currently playing; un-muting does NOT auto-replay - it only
+  // re-enables future frame-46 triggers. The click itself is a user gesture.
+  soundToggleBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    localStorage.setItem('icebath.sound', soundOn ? '1' : '0');
+    updateSoundIcon();
+    if (!soundOn) {
+      splashAudio.pause();
+      underwaterAudio.pause();
+    }
   });
   window.addEventListener('wheel', cancelOnUserInput, { passive: true });
   window.addEventListener('touchstart', cancelOnUserInput, { passive: true });
@@ -548,6 +605,22 @@ function tick(): void {
 
   const ins = timeline.at(g);
 
+  // ---- Water-impact audio sting ----
+  // Use the LOGICAL target frame (not the reduced-motion-snapped index) and the
+  // previous tick's frame to detect the downward crossing of frame 46. Fire the
+  // splash once per descent; re-arm when the user scrolls back up past ~40.
+  const targetFrame = ins.frameIndex;
+  if (targetFrame !== null) {
+    if (soundOn && !waterSoundFired && prevFrame !== null &&
+        prevFrame < WATER_HIT_FRAME && targetFrame >= WATER_HIT_FRAME) {
+      waterSoundFired = true;
+      splashAudio.currentTime = 0;
+      splashAudio.play().catch(() => {});
+    }
+    if (targetFrame < WATER_RESET_FRAME) waterSoundFired = false;
+    prevFrame = targetFrame;
+  }
+
   // ---- Surround color (arch doc section 9) ----
   stickyEl.style.backgroundColor = timeline.surroundColor(g);
 
@@ -565,7 +638,17 @@ function tick(): void {
   if (skyBackdrop && (ins.skyOpacity ?? 0) > 0.001) {
     drawCover(skyBackdrop, ins.skyOpacity);
   }
-  if (ins.frameIndex !== null) {
+  if (ins.loopFrom !== undefined && ins.loopTo !== undefined) {
+    // Auto-play pulse loop (brain / circulation): the frame range cycles on a
+    // timer, independent of scroll, like a looping GIF. Scroll still drives the
+    // rising callout below. Reduced-motion freezes on the first loop frame.
+    const count = ins.loopTo - ins.loopFrom + 1;
+    const k = reduceMotion
+      ? 0
+      : Math.floor((performance.now() - startTime) / (1000 / LOOP_FPS)) % count;
+    const lf = frames[ins.loopFrom + k];
+    if (lf) drawCover(lf, 1);
+  } else if (ins.frameIndex !== null) {
     const a = frames[ins.exactFrame ? ins.frameIndex : reduceIndex(ins.frameIndex)];
     if (a) drawCover(a, ins.frameIndexAlpha ?? 1);
     if (ins.frameB !== undefined && ins.frameBAlpha) {
@@ -607,17 +690,12 @@ function tick(): void {
     glCanvas.style.opacity = '0';
   }
 
-  // ---- Live circulation overlay: heart pulse + masked nerve signals over the
-  //      held frame_0124. It deliberately stays animated under reduced-motion so
-  //      this authored hero beat remains alive.
-  const nerveOpacity = ins.nerveOverlayOpacity ?? 0;
-  if (nerveLayer && nerveOpacity > 0.001) {
-    nerveLayer.render(nerveCanvas, nerveCtx, nerveOpacity, performance.now() - startTime);
-    nerveCanvas.style.opacity = '1';
-  } else {
-    nerveCtx.clearRect(0, 0, nerveCanvas.width, nerveCanvas.height);
-    nerveCanvas.style.opacity = '0';
-  }
+  // ---- Circulation nerve overlay RETIRED: the baked nerve pulse frames
+  //      (129-156) now ARE the nerve animation, auto-played by the loop beat
+  //      above, so the old live WebGL overlay must never render. Keep the canvas
+  //      cleared and hidden. (NerveLayer class + init wiring left in place.)
+  nerveCtx.clearRect(0, 0, nerveCanvas.width, nerveCanvas.height);
+  nerveCanvas.style.opacity = '0';
 
   // ---- Callouts (mid-story, kept) ----
   if (ins.callout && ins.calloutOpacity > 0.01) {
@@ -722,6 +800,7 @@ async function init(): Promise<void> {
     stillnessSettled = true;
   }, { once: true });
   wireAffordances();
+  updateSoundIcon(); // reflect the persisted mute state on load
 
   requestAnimationFrame(tick); // start rendering (opening water is live now)
 

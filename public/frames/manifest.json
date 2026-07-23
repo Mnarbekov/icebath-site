@@ -1,5 +1,5 @@
 {
-  "frameCount": 125,
+  "frameCount": 157,
   "fps": 30,
   "variants": ["desktop", "mobile"],
   "framePath": "frames/{variant}/frame_{index:04d}.webp",
@@ -7,14 +7,14 @@
     { "id": "p1_opening",        "render": "webgl",  "scene": "water_topdown",       "transitionOut": "crossfade" },
     { "id": "p1b_side",          "render": "frames", "startFrame": 0,   "endFrame": 0,   "transitionIn": "crossfade" },
     { "id": "fall_descent",      "render": "frames", "startFrame": 1,   "endFrame": 33,  "transitionIn": "crossfade" },
-    { "id": "fall_impact",       "render": "frames", "startFrame": 33,  "endFrame": 73,  "transitionIn": "morph" },
-    { "id": "impact_underwater", "render": "frames", "startFrame": 73,  "endFrame": 105, "transitionIn": "morph" },
-    { "id": "face_eyes_open",    "render": "frames", "startFrame": 106, "endFrame": 122, "transitionIn": "crossfade",
-      "callout": { "text": "First 10 seconds: your body fires an alarm.", "triggerFrame": 122 } },
-    { "id": "brain",             "render": "frames", "startFrame": 123, "endFrame": 123, "transitionIn": "crossfade",
-      "callout": { "text": "brain is moving into fight or flight mode", "triggerFrame": 123 } },
-    { "id": "circulation",       "render": "frames", "startFrame": 124, "endFrame": 124, "transitionIn": "crossfade",
-      "callout": { "text": "Up to 60 seconds: your body fights to protect your core.", "triggerFrame": 124 } },
+    { "id": "fall_impact",       "render": "frames", "startFrame": 33,  "endFrame": 51,  "transitionIn": "morph" },
+    { "id": "impact_underwater", "render": "frames", "startFrame": 51,  "endFrame": 83,  "transitionIn": "morph" },
+    { "id": "face_eyes_open",    "render": "frames", "startFrame": 84,  "endFrame": 100, "transitionIn": "crossfade",
+      "callout": { "text": "First seconds: the cold shock hits. You gasp, and your heart rate and blood pressure spike.", "triggerFrame": 100 } },
+    { "id": "brain",             "render": "frames", "startFrame": 101, "endFrame": 128, "loop": true, "transitionIn": "crossfade",
+      "callout": { "text": "Your brain floods with noradrenaline, up to 5x baseline, snapping you into razor focus.", "triggerFrame": 101 } },
+    { "id": "circulation",       "render": "frames", "startFrame": 129, "endFrame": 156, "loop": true, "transitionIn": "crossfade",
+      "callout": { "text": "Within a minute, blood pulls back from your limbs to shield your core and vital organs.", "triggerFrame": 129 } },
     { "id": "p11_final",         "render": "webgl",  "scene": "water_topdown_girl",  "transitionIn": "crossfade" }
   ]
 }

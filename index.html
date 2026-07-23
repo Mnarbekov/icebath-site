@@ -24,8 +24,10 @@
          (reveal-then-drop) once positions are computed. -->
     <style>
       #autoscroll,
+      #soundtoggle,
       #jumpin,
       #stillness,
+      #byline,
       #scrollhint,
       #loading {
         visibility: hidden;
@@ -68,11 +70,22 @@
       <span class="as-icon" aria-hidden="true">&#8595;</span><span class="as-label">Auto-scroll</span>
     </button>
 
+    <!-- Sound toggle: reuses the exact autoscroll ghost-button treatment, sits
+         just below it in the same top-right cluster. Icon swaps speaker-on /
+         speaker-off; state persisted in localStorage (icebath.sound). -->
+    <button id="soundtoggle" class="affordance" type="button" aria-label="Toggle sound" aria-pressed="true">
+      <span class="as-icon" aria-hidden="true">&#128266;</span><span class="as-label">Sound</span>
+    </button>
+
     <div id="jumpin" aria-hidden="true">Jump In</div>
 
     <!-- Closing title on the final live close bath; same look/placement/entrance
          as "Jump In". Drops in once the close bookend is fully in view. -->
     <div id="stillness" aria-hidden="true">Stillness</div>
+
+    <!-- Signature byline: appears with/just after "Stillness" on the final frame,
+         bottom-center, at half the hero-title size. Hides again on scroll-up. -->
+    <div id="byline" aria-hidden="true">by Mikhail Narbekov</div>
 
     <div id="scrollhint" aria-hidden="true">
       <span class="sh-label">scroll</span><span class="sh-arrow">&#8595;</span>
